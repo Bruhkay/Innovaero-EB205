@@ -74,3 +74,22 @@ table.results th, table.results td { text-align: right; padding: 6px 10px; borde
 table.results th:first-child, table.results td:first-child { text-align: left; }
 table.results th { color: var(--ink-2); font-weight: 600; }
 .table-wrap { overflow-x: auto; }
+/* "How this is calculated" card at the bottom of every page */
+.method { margin-top: 20px; }
+.method h2 { font-size: 16px; }
+.method h3 { font-size: 14px; margin: 14px 0 4px; }
+.method ol, .method ul { margin: 4px 0 8px; padding-left: 22px; font-size: 14px; max-width: 95ch; }
+.method li { margin: 4px 0; }
+.method p { font-size: 14px; max-width: 95ch; margin: 4px 0 8px; }
+/* equations: native MathML (no library, works offline), one per line, left-aligned */
+.method .eq {
+  display: block; background: var(--panel); border-radius: 4px; padding: 8px 12px; margin: 6px 0;
+  overflow-x: auto; max-width: 95ch;
+}
+.method math {
+  font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", math, serif;
+  font-size: 1.15em; math-style: normal; math-depth: 0;
+}
+.method .eq math { display: inline math; }
+.method .eq math + math { margin-left: 2.5em; }
+.method .ref { color: var(--ink-2); font-size: 13px; }

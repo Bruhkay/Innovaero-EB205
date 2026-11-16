@@ -51,6 +51,27 @@
     <a class="card" href="heatmap.html"><h2>3D heat map</h2><p class="sub">Where the engines hit the fuselage
       hardest.</p></a>
   </div>
+
+  <section class="card method">
+    <h2>How the results are calculated</h2>
+    <p>One frequency-domain model per 1/3-octave band (50 Hz – 5 kHz), from the engine to the passenger's ear
+      (Python <code>cabinsim.pipeline</code>):</p>
+    <ol>
+      <li><b>Flight condition</b>: standard atmosphere at cruise for the outside air, cabin air at cabin altitude, and the
+        pressure difference that stretches the skin.</li>
+      <li><b>Sources</b>: engine sound power per band plus shaft-order tones; turbulent boundary layer from the Goody
+        point spectrum and the Mellen wavenumber spectrum.</li>
+      <li><b>Projection</b>: point-source spreading from each engine to every fuselage panel, with its own distance and angle.</li>
+      <li><b>Sidewall</b>: transfer matrix method (TMM), layer by layer, by angle of incidence; finite-panel radiation
+        (Villot windowing); structure-borne bridge path (Sharp). The TBL path integrates its wavenumber spectrum
+        against the same TMM.</li>
+      <li><b>Treatments</b>: V1 changes the layers; V2 adds the modal piezo-shunt bay model (Hagood &amp; von Flotow);
+        V3 adds the active trim panel with an FxLMS controller simulated in time.</li>
+      <li><b>Cabin</b>: reverberant field (Sabine) + direct field of the nearest panels → band levels at the head →
+        SIL (mean of the 500–4000 Hz octaves) and dB(A).</li>
+    </ol>
+    <p>Each Explore page explains its own method at the bottom.</p>
+  </section>
 </div>
 <script src="data/demo_data.js"></script>
 <script src="js/common.js"></script>

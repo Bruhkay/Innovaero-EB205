@@ -6,6 +6,9 @@
   var B = data.bay;
   if (!B) { document.querySelector(".page").insertAdjacentHTML("beforeend", "<p>No solution with piezo shunts.</p>"); return; }
   var NX = 56, NY = 24, HEIGHT = 0.06, VISUAL_HZ = 0.6;     // grid, max drawn displacement (m), slow-motion rate
+  // Colour uses a signed log scale over this range: a 3 dB lower vibration is clearly lighter
+  // (on a linear scale it is only 0.71x the amplitude and looks almost the same).
+  var COLOUR_RANGE_DB = 12;
   var nModes = B.modes.length;
   var freqInput = document.getElementById("freq");
   freqInput.max = B.frequencies_hz.length - 1;
@@ -79,6 +82,9 @@
     freqInput.value = index;
     document.getElementById("freqValue").textContent = B.frequencies_hz[index].toFixed(0) + " Hz";
     document.getElementById("reduction").textContent = B.velocity_reduction_db[index].toFixed(1) + " dB";
+    var r = B.velocity_reduction_db[index];
+    document.getElementById("shuntTitle").textContent = B.shunt + " shunt (tuned): " +
+      (r >= 0 ? r.toFixed(1) + " dB less vibration" : (-r).toFixed(1) + " dB more vibration");
     drawChart(index);
   }
 
@@ -91,7 +97,9 @@
         var k = ix * (NY + 1) + iy, vertex = iy * (NX + 1) + ix;       // PlaneGeometry rows run along y
         var w = (re[k] * cos - im[k] * sin) * scale;
         pos.setY(vertex, w);
-        var rgb = Demo.diverging(0.5 + 0.5 * w / HEIGHT);
+        var mag = Math.abs(w) / HEIGHT;
+        var lvl = mag > 0 ? Math.max(0, 1 + 20 * Math.log10(mag) / COLOUR_RANGE_DB) : 0;
+        var rgb = Demo.diverging(0.5 + 0.5 * (w >= 0 ? lvl : -lvl));
         color.setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace);
         col.setXYZ(vertex, color.r, color.g, color.b);
       }
@@ -156,8 +164,8 @@
   });
   document.getElementById("tuning").textContent = B.summary.map(function (r) { return r.tuned_hz.toFixed(0) + " Hz"; }).join(", ");
   freqInput.addEventListener("input", function () { prepare(Number(freqInput.value)); });
-  Demo.drawColorBar(document.getElementById("bar"), Demo.diverging, -1, 1, "skin displacement (same scale on both sides)",
-                    [[-1, "inward"], [0, "0"], [1, "outward"]]);
+  Demo.drawColorBar(document.getElementById("bar"), Demo.diverging, -1, 1, "skin displacement, log scale (same on both sides)",
+                    [[-1, "inward peak"], [0, "≥ " + COLOUR_RANGE_DB + " dB below peak"], [1, "outward peak"]]);
 
   function resize() {
     views.forEach(function (view) {

@@ -51,13 +51,13 @@
     wing.computeVertexNormals();
     scene.add(new THREE.Mesh(wing, new THREE.MeshLambertMaterial({ color: 0xc9ccd2, side: THREE.DoubleSide })));
   });
+  // thick cyan rings: stand out on both the pale (quiet) and the dark (loud) end of the colour scale
   H.cabin_section_x.forEach(function (x) {
-    var ring = [];
-    for (var k = 0; k <= 64; k++) {
-      var a = 2 * Math.PI * k / 64;
-      ring.push(toThree(x, (H.radius + 0.03) * Math.cos(a), (H.radius + 0.03) * Math.sin(a)));
-    }
-    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ring), new THREE.LineBasicMaterial({ color: 0x0b0b0b })));
+    var ring = new THREE.Mesh(new THREE.TorusGeometry(H.radius + 0.04, 0.06, 8, 96),
+                              new THREE.MeshBasicMaterial({ color: 0x14c4e0 }));
+    ring.rotation.y = Math.PI / 2;                          // torus axis along the fuselage axis
+    ring.position.copy(toThree(x, 0, 0));
+    scene.add(ring);
   });
 
   // ---- band selection and colouring
@@ -72,13 +72,25 @@
     buttons.appendChild(b);
   });
 
+  // One colour scale for every band (default), so switching bands shows how the level itself changes.
+  // In this model the spatial pattern (1/r^2 spreading, fixed shadow loss) is the same in every band;
+  // only the level differs, so a per-band scale would make all bands look alike.
+  var SPAN_DB = 50;                                           // covers every band's quietest point (octaves span ~26 dB each)
+  var globalHi = -Infinity;
+  bandNames.forEach(function (name) { H.levels[name].forEach(function (l) { globalHi = Math.max(globalHi, l); }); });
+  var fixedRange = [Math.floor(globalHi - SPAN_DB), Math.ceil(globalHi)];
+  var fixedBox = document.getElementById("fixedScale");
+
   function setBand(name) {
     current = name;
     var levels = H.levels[name];
-    var lo = Infinity, hi = -Infinity;
-    levels.forEach(function (l) { lo = Math.min(lo, l); hi = Math.max(hi, l); });
-    lo = Math.floor(hi - 30);                                 // show the top 30 dB; quieter areas share the lightest colour
-    range = [lo, Math.ceil(hi)];
+    if (fixedBox.checked) {
+      range = fixedRange;
+    } else {
+      var hi = -Infinity;
+      levels.forEach(function (l) { hi = Math.max(hi, l); });
+      range = [Math.floor(hi - 30), Math.ceil(hi)];           // top 30 dB of this band: shows the pattern in detail
+    }
     var color = new THREE.Color();
     for (var v = 0; v < count; v++) {
       var rgb = Demo.sequential((levels[v] - range[0]) / (range[1] - range[0]));
@@ -98,6 +110,7 @@
     document.getElementById("cabinLevel").textContent = (10 * Math.log10(cabinSum / cabinCount)).toFixed(1) + " dB";
     render();
   }
+  fixedBox.addEventListener("change", function () { setBand(current); });
   document.getElementById("lw").textContent = H.sound_power_level_db.toFixed(1) + " dB re 1 pW";
 
   // ---- camera, resize, hover

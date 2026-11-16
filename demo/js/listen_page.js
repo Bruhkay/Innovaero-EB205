@@ -49,43 +49,62 @@
     else { players[selected].pause(); e.target.textContent = "▶ Play"; }
   });
 
-  // ---- spectrum chart: baseline vs selected
+  // ---- insertion-loss chart: baseline minus each solution, per band (positive = quieter)
   var chart = document.getElementById("chart"), ctx = chart.getContext("2d");
   var pad = { l: 56, r: 16, t: 16, b: 34 };
-  var all = [];
-  A.cases.forEach(function (c) { all = all.concat(c.spectrum_db); });
-  var yMax = Math.ceil(Math.max.apply(null, all) / 10) * 10, yMin = Math.max(0, yMax - 70);
-  function x(k) { return pad.l + k / (bands.length - 1) * (chart.width - pad.l - pad.r); }
-  function y(v) { return chart.height - pad.b - (Math.max(v, yMin) - yMin) / (yMax - yMin) * (chart.height - pad.t - pad.b); }
-  function line(values, colour, width) {
-    ctx.strokeStyle = colour; ctx.lineWidth = width; ctx.lineJoin = "round"; ctx.beginPath();
-    values.forEach(function (v, k) { if (k === 0) ctx.moveTo(x(k), y(v)); else ctx.lineTo(x(k), y(v)); });
-    ctx.stroke();
-  }
+  // IL(f) = L_V0(f) - L_solution(f), both the model's 1/3-octave levels at the head
+  var losses = {}, all = [0];
+  A.cases.forEach(function (c) {
+    if (c.key === baseline.key) return;
+    losses[c.key] = c.spectrum_db.map(function (v, k) { return baseline.spectrum_db[k] - v; });
+    all = all.concat(losses[c.key]);
+  });
+  var step = 2;                                                     // one fixed axis for every solution, so switching compares fairly
+  var yMax = Math.ceil(Math.max.apply(null, all) / step) * step + step, yMin = Math.floor(Math.min.apply(null, all) / step) * step;
+  var slot = (chart.width - pad.l - pad.r) / bands.length;
+  function xc(k) { return pad.l + (k + 0.5) * slot; }
+  function y(v) { return chart.height - pad.b - (v - yMin) / (yMax - yMin) * (chart.height - pad.t - pad.b); }
   function drawChart(c) {
     ctx.clearRect(0, 0, chart.width, chart.height);
-    ctx.font = "12px system-ui, sans-serif"; ctx.fillStyle = Demo.INK2; ctx.strokeStyle = "#e1e0d9"; ctx.lineWidth = 1;
-    for (var v = yMin; v <= yMax; v += 10) {
+    ctx.font = "12px system-ui, sans-serif"; ctx.fillStyle = Demo.INK2; ctx.lineWidth = 1;
+    for (var v = yMin; v <= yMax; v += step) {
+      ctx.strokeStyle = "#e1e0d9";
       ctx.beginPath(); ctx.moveTo(pad.l, y(v)); ctx.lineTo(chart.width - pad.r, y(v)); ctx.stroke();
       ctx.textAlign = "right"; ctx.fillText(v + " dB", pad.l - 6, y(v) + 4);
     }
     bands.forEach(function (b, k) {
       if ([63, 125, 250, 500, 1000, 2000, 4000].indexOf(b) < 0) return;
-      ctx.textAlign = "center"; ctx.fillText(b >= 1000 ? b / 1000 + "k" : String(b), x(k), chart.height - 12);
+      ctx.textAlign = "center"; ctx.fillText(b >= 1000 ? b / 1000 + "k" : String(b), xc(k), chart.height - 12);
     });
-    var comparing = c.key !== baseline.key;
-    var baselineColour = comparing ? "#c3c2b7" : Demo.SERIES[0];      // grey only when it is the reference
-    line(baseline.spectrum_db, baselineColour, 2);
-    if (comparing) line(c.spectrum_db, Demo.SERIES[0], 2);
-    document.getElementById("legend").innerHTML = '<span style="--swatch:' + baselineColour + '">' + baseline.label + "</span>" +
-      (comparing ? '<span style="--swatch:' + Demo.SERIES[0] + '">' + c.label + "</span>" : "");
+    var values = losses[c.key];
+    if (values) {
+      ctx.font = "11px system-ui, sans-serif"; ctx.textAlign = "center";
+      values.forEach(function (v, k) {
+        var top = y(Math.max(v, 0)), bottom = y(Math.min(v, 0)), w = slot * 0.7;
+        ctx.fillStyle = v >= 0 ? Demo.SERIES[0] : Demo.SERIES[1];
+        ctx.fillRect(xc(k) - w / 2, top, w, Math.max(bottom - top, 1));
+        ctx.fillStyle = Demo.INK2;
+        ctx.fillText(v.toFixed(1), xc(k), v >= 0 ? top - 4 : bottom + 12);
+      });
+    } else {
+      ctx.fillStyle = Demo.INK2; ctx.textAlign = "center"; ctx.font = "14px system-ui, sans-serif";
+      ctx.fillText(baseline.label + " is the reference (0 dB in every band). Pick a solution to see its loss.",
+                   (pad.l + chart.width - pad.r) / 2, (pad.t + chart.height - pad.b) / 2);
+    }
+    ctx.strokeStyle = "#8f8e86"; ctx.lineWidth = 1;                  // 0 dB = no change, drawn over the bars
+    ctx.beginPath(); ctx.moveTo(pad.l, y(0)); ctx.lineTo(chart.width - pad.r, y(0)); ctx.stroke();
+    document.getElementById("legend").innerHTML = values
+      ? '<span style="--swatch:' + Demo.SERIES[0] + '">quieter than ' + baseline.label + '</span>' +
+        '<span style="--swatch:' + Demo.SERIES[1] + '">louder than ' + baseline.label + '</span>'
+      : "";
   }
   Demo.attachTooltip(chart, function (fx) {
-    var k = Math.round((fx * chart.width - pad.l) / (chart.width - pad.l - pad.r) * (bands.length - 1));
+    var k = Math.floor((fx * chart.width - pad.l) / slot);
     if (k < 0 || k >= bands.length) return null;
     var c = A.cases.filter(function (x) { return x.key === selected; })[0];
-    return bands[k] + " Hz\n" + baseline.label + ": " + baseline.spectrum_db[k].toFixed(1) + " dB" +
-      (c.key !== baseline.key ? "\n" + c.label + ": " + c.spectrum_db[k].toFixed(1) + " dB" : "");
+    var text = bands[k] + " Hz\n" + baseline.label + ": " + baseline.spectrum_db[k].toFixed(1) + " dB";
+    if (losses[c.key]) text += "\n" + c.label + ": " + c.spectrum_db[k].toFixed(1) + " dB\nLoss: " + losses[c.key][k].toFixed(1) + " dB";
+    return text;
   });
 
   select(selected);

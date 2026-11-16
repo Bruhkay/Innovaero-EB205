@@ -29,14 +29,19 @@
     buffer.getContext("2d").putImageData(image, 0, 0);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(buffer, 0, 0, canvas.width, canvas.height);
-    // overlays: panel edge, head, microphones (projected onto the slice)
-    ctx.strokeStyle = Demo.INK; ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.moveTo(px(Math.max(x0, 0), canvas), canvas.height - 2);
-    ctx.lineTo(px(Math.min(x1, Q.panel_size_m[0]), canvas), canvas.height - 2); ctx.stroke();
-    ctx.lineWidth = 2; ctx.strokeStyle = Demo.INK;
-    ctx.beginPath();
-    ctx.arc(px(Q.head_m[0], canvas), py(Q.head_m[2], canvas), HEAD_RADIUS / (x1 - x0) * canvas.width, 0, 2 * Math.PI);
-    ctx.stroke();
+    // overlays: panel edge, head, microphones (projected onto the slice); dark line under a white line so
+    // they stay visible on both the light and the dark end of the colour scale
+    var panelA = px(Math.max(x0, 0), canvas), panelB = px(Math.min(x1, Q.panel_size_m[0]), canvas);
+    [[Demo.INK, 7], ["#ffffff", 3]].forEach(function (pen) {
+      ctx.strokeStyle = pen[0]; ctx.lineWidth = pen[1];
+      ctx.beginPath(); ctx.moveTo(panelA, canvas.height - 3); ctx.lineTo(panelB, canvas.height - 3); ctx.stroke();
+    });
+    [[Demo.INK, 4], ["#ffffff", 2]].forEach(function (pen) {
+      ctx.strokeStyle = pen[0]; ctx.lineWidth = pen[1];
+      ctx.beginPath();
+      ctx.arc(px(Q.head_m[0], canvas), py(Q.head_m[2], canvas), HEAD_RADIUS / (x1 - x0) * canvas.width, 0, 2 * Math.PI);
+      ctx.stroke();
+    });
     ctx.fillStyle = "#eb6834"; ctx.strokeStyle = "#fcfcfb";
     Q.mics_m.forEach(function (m) {
       ctx.beginPath(); ctx.arc(px(m[0], canvas), py(m[2], canvas), 5, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
@@ -55,14 +60,16 @@
     drawMap("off", off, levelColour);
     drawMap("on", on, levelColour);
     var canvas = drawMap("att", att, attColour), ctx = canvas.getContext("2d");
-    // outline of the >= 10 dB region
-    ctx.fillStyle = Demo.INK;
+    // outline of the >= 10 dB region (black dot with a white core: visible on dark blue and on light grey)
     var cw = canvas.width / n;
     for (var i = 0; i < n; i++) for (var k = 0; k < n; k++) {
       var inside = att[i][k] >= 10;
       var edge = inside && ((i > 0 && att[i - 1][k] < 10) || (i < n - 1 && att[i + 1][k] < 10) ||
                             (k > 0 && att[i][k - 1] < 10) || (k < n - 1 && att[i][k + 1] < 10));
-      if (edge) ctx.fillRect(i * cw + cw / 2 - 1.5, canvas.height - (k + 0.5) * cw - 1.5, 3, 3);
+      if (!edge) continue;
+      var ex = i * cw + cw / 2, ey = canvas.height - (k + 0.5) * cw;
+      ctx.fillStyle = Demo.INK; ctx.fillRect(ex - 2.5, ey - 2.5, 5, 5);
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(ex - 1, ey - 1, 2, 2);
     }
     var isTone = Q.tones_hz.some(function (t) { return Math.abs(t - f) < 0.5; });
     document.getElementById("freqValue").textContent = f.toFixed(0) + " Hz" + (isTone ? " (engine tone)" : "");
@@ -104,6 +111,9 @@
       if (f < fMin || f > fMax) return;
       cctx.textAlign = "center"; cctx.fillText(f + " Hz", cx(f), chart.height - 10);
     });
+    cctx.textAlign = "left"; cctx.fillStyle = Demo.INK;
+    cctx.fillText("diameter of the ≥ 10 dB zone (cm)", pad.l + 4, pad.t - 8);
+    cctx.fillStyle = Demo.INK2;
     series(Q.wavelength_over_10_m, "#eb6834");
     series(Q.zone_diameter_m, "#2a78d6");
     cctx.fillStyle = "#2a78d6"; cctx.strokeStyle = "#fcfcfb"; cctx.lineWidth = 2;
@@ -136,7 +146,7 @@
   });
   freqInput.addEventListener("input", function () { show(Number(freqInput.value)); });
   Demo.drawColorBar(document.getElementById("barLevel"), Demo.sequential, LEVEL_RANGE[0], LEVEL_RANGE[1],
-                    "level (dB re. head level without ANC)");
+                    "level (dB re. head level without ANC): pale = quiet, dark = loud");
   Demo.drawColorBar(document.getElementById("barAtt"), function (t) { return Demo.diverging(1 - t); }, -ATT_RANGE, ATT_RANGE,
                     "reduction (dB): blue = quieter, red = louder");
   show(nearest(fs, Q.tones_hz[0]));

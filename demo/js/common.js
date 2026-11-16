@@ -2,9 +2,13 @@
 (function (root) {
   "use strict";
 
-  // Sequential (one hue, light -> dark) and diverging (blue <-> grey <-> red) ramps.
-  var SEQUENTIAL = ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#2a78d6", "#1c5cab", "#104281", "#0d366b"];
-  var DIVERGING = ["#104281", "#256abf", "#5598e7", "#9ec5f4", "#f0efec", "#f4b9b5", "#ec7a74", "#e34948", "#a3282a"];
+  // Sequential: multi-hue, pale yellow (low) -> orange -> red -> purple -> near-black (high), so that equal
+  // steps in level change both hue and lightness (much easier to tell apart than a single blue ramp).
+  var SEQUENTIAL = ["#fcfdbf", "#fec98d", "#fd9567", "#f1605d", "#cd4071", "#9e2f7f", "#721f81", "#440f76", "#180f3d"];
+  // Diverging: saturated blue <-> light neutral <-> saturated red.
+  var DIVERGING = ["#08306b", "#1f5fb0", "#3f8fd8", "#8fc0ec", "#f2f1ee", "#f5a98e", "#e5604a", "#c0262a", "#6b0d12"];
+  // >1 pushes small departures from the centre away from the neutral colour (contrast near zero)
+  var DIVERGING_CONTRAST = 1.6;
   var INK = "#0b0b0b", INK2 = "#52514e", SURFACE = "#fcfcfb";
 
   function hexToRgb(hex) {
@@ -27,7 +31,11 @@
   }
 
   var sequential = makeScale(SEQUENTIAL);
-  var diverging = makeScale(DIVERGING);
+  var divergingRamp = makeScale(DIVERGING);
+  function diverging(t) {
+    var u = Math.max(-1, Math.min(1, 2 * t - 1));
+    return divergingRamp(0.5 + 0.5 * (u < 0 ? -1 : 1) * Math.pow(Math.abs(u), 1 / DIVERGING_CONTRAST));
+  }
 
   // Horizontal colour bar with tick labels, drawn into a canvas.
   // ticks: numbers, or [value, text] pairs for custom labels.
@@ -63,7 +71,9 @@
 
   // Minimal orbit control for a three.js camera: drag to rotate, wheel/pinch to zoom.
   function orbitControl(camera, element, target, onChange) {
-    var state = { theta: 0.9, phi: 1.1, radius: camera.position.distanceTo(target), dragging: false, x: 0, y: 0 };
+    // zoom limits follow the starting distance (set by state.set), so a 0.6 m skin bay and a 55 m fuselage both work
+    var state = { theta: 0.9, phi: 1.1, radius: camera.position.distanceTo(target), dragging: false, x: 0, y: 0,
+                  minRadius: 0.05, maxRadius: 400 };
     function apply() {
       var s = Math.sin(state.phi);
       camera.position.set(target.x + state.radius * s * Math.cos(state.theta),
@@ -83,10 +93,14 @@
     });
     element.addEventListener("wheel", function (e) {
       e.preventDefault();
-      state.radius = Math.max(2, Math.min(400, state.radius * Math.exp(e.deltaY * 0.001)));
+      state.radius = Math.max(state.minRadius, Math.min(state.maxRadius, state.radius * Math.exp(e.deltaY * 0.001)));
       apply();
     }, { passive: false });
-    state.set = function (theta, phi, radius) { state.theta = theta; state.phi = phi; state.radius = radius; apply(); };
+    state.set = function (theta, phi, radius) {
+      state.theta = theta; state.phi = phi; state.radius = radius;
+      state.minRadius = radius / 5; state.maxRadius = radius * 8;
+      apply();
+    };
     apply();
     return state;
   }
