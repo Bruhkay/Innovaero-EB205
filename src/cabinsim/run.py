@@ -54,6 +54,11 @@ def print_report(results: dict) -> None:
               f"{_nc(r['nc']):>8}{r['nc_band_hz']:6.0f}{str(r['rc']) + '(' + r['rc_tag'] + ')':>8}"
               f"{f0}{sol['added_kg_m2']:7.2f}{sol['added_kg']:7.1f}{sol['fuel_kg']:8.0f}")
 
+    for name, flat in (results.get("amm_flat") or {}).items():
+        sol = results["solutions"][name]
+        print(f"metamaterial computed (resonators tuned to {sol['amm_tuning_hz']:.0f} Hz): {sol['label']} "
+              f"{sol['seated']['dba']:.1f} dB(A); with the report's flat +8 dB it would be {flat['dba']:.1f}")
+
     print("\nCorrections ledger: seated dB(A) as each correction is switched on (docs/CORRECTIONS.md)")
     names = list(results["solutions"])
     print(f"{'step':<20}" + "".join(f"{results['solutions'][n]['label'][:16]:>18}" for n in names))

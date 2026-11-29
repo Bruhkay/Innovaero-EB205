@@ -8,10 +8,10 @@ twin-engine long-haul wide-body (reference airframe Boeing 787-9) cruising at 36
 |---|---|
 | `V0_bare` | bare 4 mm CFRP shell (task A3) |
 | `V1_passive` | V0 + constrained-layer damping + fibreglass blanket + trim panel with bonded septum (double wall) |
-| `V2_amm_mpp` | V1 + membrane acoustic metamaterial and micro-perforated resonators (80-200 Hz) |
+| `V2_amm_mpp` | V1 + membrane acoustic metamaterial (resonators on the trim, gain computed) and micro-perforated layer |
 | `V3_active_trim` | V2 + active trim panels (50-250 Hz) |
 
-The model is the technical report's own method (sections 3 to 6), step by step, with three corrections
+The model is the technical report's own method (sections 3 to 6), step by step, with four corrections
 that are listed and explained in [`docs/CORRECTIONS.md`](docs/CORRECTIONS.md). With the corrections switched
 off it reproduces the submitted report (Tables 5, 8 and 9; checked by the tests).
 
@@ -83,10 +83,11 @@ src/cabinsim/
   wall.py            closed forms, mass law, curvature and coincidence, Sharp double wall (report 3.4, 3.5, 6.1)
   model.py           the chain for every variant, the corrections, the ledger
   receiver.py        finite window wall: seated vs lying ear (task A5; Rayleigh integral, energy limit)
+  amm.py             metamaterial gain: resonators on the trim in a transfer-matrix double wall (C4)
   metrics.py         dB sums, A-weighting, SIL, NC, RC, ISO 532-1 loudness
   run.py             command line
   export.py          JSON / CSV / PNG output
-  plots.py           figures (report Figures 1, 3, 4, 5 and Table 9)
+  plots.py           figures (report Figures 1, 4, 5, Table 9; reduction over V0 in place of Figure 3)
   auralisation.py    band levels -> .wav (shaped noise + the fan tone)
   demo_export.py     data and sound files for the demo pages
   assumptions.py     assumption register

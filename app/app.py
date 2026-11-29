@@ -71,21 +71,27 @@ with st.expander("Inputs: corrections, source, sidewall and materials", expanded
     with right:
         st.markdown("**Sidewall method**")
         model = params.model
-        for key, label in (("flanking_cap", "Flanking limit (dB)"), ("amm_gain", "Metamaterial gain (dB)"),
-                           ("anc_gain", "Active trim gain (dB)")):
+        for key, label in (("flanking_cap", "Flanking limit (dB)"), ("anc_gain", "Active trim gain (dB)"),
+                           ("amm_gain", "Metamaterial gain, flat (dB; correction amm_resonator off)")):
             model[key] = st.number_input(label, value=float(model[key]), help=tag_help(params, f"model.{key}"))
+        amm_cfg = model["amm_model"]
+        for key, label, step in (("resonant_fraction", "Metamaterial resonating share", 0.05),
+                                 ("loss_factor", "Metamaterial loss factor", 0.01)):
+            amm_cfg[key] = st.number_input(label, value=float(amm_cfg[key]), min_value=0.0, max_value=1.0, step=step,
+                                           help=tag_help(params, f"model.amm_model.{key}"))
         params.materials["cavity_depth"] = st.number_input("Cavity depth (m)", value=float(params.materials["cavity_depth"]),
                                                            step=0.005, format="%.3f",
                                                            help=tag_help(params, "materials.cavity_depth"))
 
     st.markdown("**Treatment layers** (surface mass and leaf: skin = bonded to the skin, inner = trim leaf, "
-                "cavity = absorbent, device = resonant device whose effect is a gain). Add a row for a new material.")
+                "cavity = absorbent, device = mass only, resonator = metamaterial on the trim, its gain computed when the "
+                "AMM method is 'resonator'). Add a row for a new material.")
     treatments = params.materials["treatments"]
     table = pd.DataFrame([dict(key=k, label=v["label"], surface_mass=v["surface_mass"], leaf=v["leaf"])
                           for k, v in treatments.items()])
     edited = st.data_editor(table, num_rows="dynamic", hide_index=True, key="treatments",
                             column_config={"leaf": st.column_config.SelectboxColumn(
-                                options=["skin", "inner", "cavity", "device"], required=True)})
+                                options=["skin", "inner", "cavity", "device", "resonator"], required=True)})
     params.materials["treatments"] = {str(row.key): dict(label=str(row.label), surface_mass=float(row.surface_mass),
                                                          leaf=str(row.leaf))
                                       for row in edited.itertuples() if isinstance(row.key, str) and row.key}
@@ -120,12 +126,12 @@ st.dataframe(rows[["label", "dba", "dba_as_submitted", "sil_db", "sil_db_as_subm
                    "fuel_kg"]].round(2), hide_index=True, width="stretch")
 st.caption("dba_as_submitted / sil_db_as_submitted: the same model with every correction off (the report).")
 
-tabs = st.tabs(["Spectra", "Transmission loss", "NC curves", "Ratings", "Corrections", "Reclined (A5)", "Geometry",
+tabs = st.tabs(["Spectra", "Reduction vs V0", "NC curves", "Ratings", "Corrections", "Reclined (A5)", "Geometry",
                 "Listen", "Files"])
 with tabs[0]:
     show(plots.spectra_figure(results, colors=colors), "spectra")
 with tabs[1]:
-    show(plots.transmission_loss_figure(results, colors=colors), "transmission_loss")
+    show(plots.reduction_figure(results, colors=colors), "reduction")
 with tabs[2]:
     show(plots.nc_figure(results, colors=colors), "nc")
 with tabs[3]:

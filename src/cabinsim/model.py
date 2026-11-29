@@ -18,13 +18,13 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import metrics, receiver, wall
+from . import amm, metrics, receiver, wall
 from .atmosphere import FlightCondition, flight_condition
 from .geometry import decomposition
 from .params import Params
 from .source import EngineSpectrum, engine_spectrum, free_field_level_db
 
-CORRECTIONS = ("cabin_impedance", "projected_area", "skin_damping_mass")
+CORRECTIONS = ("cabin_impedance", "projected_area", "skin_damping_mass", "amm_resonator")
 PATHS = ("broadband", "tonal")
 
 
@@ -103,7 +103,7 @@ def leaf_masses(setup: Setup, solution: dict) -> dict:
     """Surface masses of the two leaves and the added mass of a variant [kg/m^2]."""
     skin = setup.params.materials["skin"]
     treatments = setup.params.materials["treatments"]
-    by_leaf = {"skin": 0.0, "inner": 0.0, "cavity": 0.0, "device": 0.0}
+    by_leaf = {"skin": 0.0, "inner": 0.0, "cavity": 0.0, "device": 0.0, "resonator": 0.0}
     for key in solution["treatments"]:
         item = treatments[key]
         if item["leaf"] not in by_leaf:
@@ -111,7 +111,8 @@ def leaf_masses(setup: Setup, solution: dict) -> dict:
         by_leaf[item["leaf"]] += item["surface_mass"]
     m_skin = skin["density"] * skin["thickness"]
     m1 = m_skin + (by_leaf["skin"] if setup.corrections["skin_damping_mass"] else 0.0)
-    return dict(skin_kg_m2=m_skin, m1_kg_m2=m1, m2_kg_m2=by_leaf["inner"], added_kg_m2=sum(by_leaf.values()))
+    return dict(skin_kg_m2=m_skin, m1_kg_m2=m1, m2_kg_m2=by_leaf["inner"], resonator_kg_m2=by_leaf["resonator"],
+                added_kg_m2=sum(by_leaf.values()))
 
 
 def wall_tl(setup: Setup, solution: dict) -> dict:
@@ -127,7 +128,7 @@ def wall_tl(setup: Setup, solution: dict) -> dict:
     masses = leaf_masses(setup, solution)
     m1, m2 = masses["m1_kg_m2"], masses["m2_kg_m2"]
     tl_skin = skin_tl(setup, m1)
-    result = dict(masses, mass_air_mass_hz=None, limit_frequency_hz=None)
+    result = dict(masses, mass_air_mass_hz=None, limit_frequency_hz=None, amm_gain_db=None, amm_tuning_hz=None)
     if m2 <= 0:
         return dict(result, tl_db=tl_skin)
     depth = setup.params.materials["cavity_depth"]
@@ -137,10 +138,31 @@ def wall_tl(setup: Setup, solution: dict) -> dict:
                 - model["field_incidence_correction"])
     tl = wall.sharp_double_wall_db(setup.frequencies_hz, tl_skin, tl_inner, skin_tl(setup, m1 + m2), f0, fl,
                                    depth, cabin.sound_speed_m_s)
-    if solution.get("amm", False):
-        tl = tl + wall.band_gain_db(setup.bands_hz, model["amm_gain"], model["amm_band"])
+    gain, tuning = amm_gain(setup, solution, masses, depth, fl)
+    tl = tl + gain
     tl = np.maximum(np.minimum(tl, model["flanking_cap"]), tl_skin)
-    return dict(result, tl_db=tl, mass_air_mass_hz=f0, limit_frequency_hz=fl)
+    return dict(result, tl_db=tl, mass_air_mass_hz=f0, limit_frequency_hz=fl,
+                amm_gain_db=gain.tolist() if np.any(gain) else None, amm_tuning_hz=tuning)
+
+
+def amm_gain(setup: Setup, solution: dict, masses: dict, depth: float, limit_hz: float) -> tuple[np.ndarray, float | None]:
+    """TL gain of the metamaterial   [correction amm_resonator: amm.py; off: report AS-10, flat]"""
+    model = setup.params.model
+    zero = np.zeros(len(setup.bands_hz))
+    if not setup.corrections["amm_resonator"]:
+        gain = wall.band_gain_db(setup.bands_hz, model["amm_gain"], model["amm_band"])
+        return (gain, None) if solution.get("amm", False) else (zero, None)
+    m1, m2, mass = masses["m1_kg_m2"], masses["m2_kg_m2"], masses["resonator_kg_m2"]
+    if mass <= 0:
+        return zero, None
+    settings, cabin = model["amm_model"], setup.flight.cabin
+    tuning = settings["tuning_frequency"]
+    tuning = (wall.mass_air_mass_frequency(m1, m2 + mass, depth, cabin.pressure_pa) if tuning in (None, "auto")
+              else float(tuning))
+    gain = amm.amm_gain_db(setup.frequencies_hz, m1, m2, mass, float(settings["resonant_fraction"]), tuning,
+                           float(settings["loss_factor"]), depth, cabin.density_kg_m3, cabin.sound_speed_m_s,
+                           float(model["field_incidence_limit"]), limit_hz)
+    return gain, float(tuning)
 
 
 def receiver_offset_db(setup: Setup) -> float:
@@ -201,6 +223,7 @@ def evaluate(setup: Setup) -> dict:
             tl_db=np.asarray(wall_result["tl_db"]).tolist(),
             m1_kg_m2=wall_result["m1_kg_m2"], m2_kg_m2=wall_result["m2_kg_m2"],
             mass_air_mass_hz=wall_result["mass_air_mass_hz"], limit_frequency_hz=wall_result["limit_frequency_hz"],
+            amm_gain_db=wall_result["amm_gain_db"], amm_tuning_hz=wall_result["amm_tuning_hz"],
             seated=rate(setup, ears), **masses)
     return solutions
 
@@ -219,7 +242,7 @@ def reclined_case(setup: Setup, solutions: dict) -> dict:
     seated_ear, reclined_ear = tuple(map(float, comp["ear_seated"])), tuple(map(float, comp["ear_reclined"]))
     delta = np.asarray(receiver.position_difference_db(
         tuple(setup.frequencies_hz.tolist()), seated_ear, reclined_ear, wall_m,
-        setup.flight.outside.sound_speed_m_s, setup.flight.cabin.sound_speed_m_s, float(settings["max_incidence"]),
+        setup.flight.outside.sound_speed_m_s, setup.flight.cabin.sound_speed_m_s, float(setup.params.model["field_incidence_limit"]),
         int(settings["directions"]), float(settings["rayleigh_up_to"]), float(settings["points_per_wavelength"])))
     reclined = {}
     for name, solution in solutions.items():
@@ -296,6 +319,12 @@ def run(params: Params, corrections: dict | None = None) -> dict:
                            seated_dba={n: s["seated"]["dba"] for n, s in step_solutions.items()},
                            seated_sil_db={n: s["seated"]["sil_db"] for n, s in step_solutions.items()}))
     submitted = evaluate(build_setup(params, off))
+    amm_flat = None
+    if setup.corrections["amm_resonator"]:
+        flat = evaluate(build_setup(params, dict(setup.corrections, amm_resonator=False)))
+        amm_flat = {name: dict(tl_db=np.asarray(flat[name]["tl_db"]).tolist(), dba=flat[name]["seated"]["dba"],
+                               nc=flat[name]["seated"]["nc"])
+                    for name, s in solutions.items() if s["amm_gain_db"] is not None}
 
     incident_total = total_db(setup.incident_db)
     return dict(
@@ -318,5 +347,6 @@ def run(params: Params, corrections: dict | None = None) -> dict:
                                              overall_db=s["seated"]["overall_db"], nc=s["seated"]["nc"]))
                       for name, s in submitted.items()},
         corrections_ledger=ledger,
+        amm_flat=amm_flat,
         reclined=reclined_case(setup, solutions),
     )

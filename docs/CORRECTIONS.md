@@ -48,6 +48,33 @@ apply it. A plane wave at theta = 55.6 deg brings `I cos(theta)` per unit wall a
 Table 8 adds a 0.40 kg/m^2 constrained-layer damping layer bonded to the skin, but 6.1 uses
 m1 = 6.28 kg/m^2 (bare skin). The code counts it as smeared mass: m1 = 6.68 kg/m^2.
 
+### C4 Metamaterial gain computed from the layer (V2 and V3: +1.5 and +0.5 dB(A))
+
+AS-10 adds a flat +8 dB to the TL over 80-200 Hz "from the metamaterial literature", with no source. The
+code now computes the gain from what the layer physically is (`src/cabinsim/amm.py`): an array of membrane
+resonators bonded to the trim. Their effect on the trim is a dynamic mass (base-excited resonator; Den
+Hartog; tuned resonators on panels: Claeys et al. 2013; membrane AMM as a dynamic mass: Yang et al. 2008),
+
+    m2_eff(w) = m2 + (1 - share) m_AMM + share m_AMM w_r^2 (1 + j eta) / (w_r^2 (1 + j eta) - w^2)
+
+The gain is the change of the double-wall TL when the AMM is added, from a transfer-matrix model of skin,
+air cavity and trim (limp leaves, averaged over field incidence up to 78 deg, as the report's TL); below
+the cavity limit f_l = 439 Hz, where the cavity acts as a spring. Above f_l the report's Sharp model
+decouples the leaves, and the gain is the change of the trim's own mass law. The gain is added to the
+report's Sharp TL, so the report's wall stays the reference. Checks (`tests/test_amm.py`): the transfer
+matrix agrees with the closed-form double wall within 0.1 dB, no AMM mass gives no gain, the peak sits at
+the tuning frequency.
+
+Inputs (ASM, `model.yaml` `amm_model`): 60 % of the 1.0 kg/m^2 resonates, loss factor 0.15, tuned to the
+mass-air-mass frequency of the wall with the AMM mass on the trim (105.5 Hz; report 6.1: tuned to f0).
+This also settles open point O3: the AMM's mass now moves f0 as it should.
+
+Result: +3.5 dB in the 125 Hz band, +1.2 dB at 160 Hz, less than 1 dB elsewhere, instead of +8 dB over five
+bands. One family of resonators acts in a narrow band around its tuning, and tuned to the double-wall
+resonance it splits that resonance in two instead of removing it. Over every tuning (80-140 Hz), loss factor
+(0.05-0.3) and resonating share (0.3-0.9), V2 stays between 55.4 and 56.3 dB(A): 1.0 kg/m^2 of this kind of
+metamaterial cannot give the report's 2 dB(A). The layer and its mass stay in V2 and V3.
+
 ### Result
 
 At the seated ear. "Report" = the printed Table 9; "as submitted" = the code with every
@@ -57,13 +84,15 @@ correction off; "corrected" = default.
 |---|---|---|---|---|---|---|---|
 | V0 bare shell | 67.7 | 67.7 | **70.1** | 54.0 | 56.4 | NC-70 at 500 Hz | 61(R) |
 | V1 conventional | 54.9 | 54.8 | **56.8** | 41.9 | 43.8 | NC-60 at 125 Hz | 47(R) |
-| V2 + AMM | 52.7 | 52.7 | **54.8** | 41.9 | 43.8 | NC-55 at 500 Hz | 47(N) |
-| V3 + active trim | 51.5 | 51.5 | **53.7** | 41.7 | 43.8 | NC-55 at 500 Hz | 47(N) |
+| V2 + AMM | 52.7 | 52.7 | **56.3** | 41.9 | 43.8 | NC-55 at 125 Hz | 47(N) |
+| V3 + active trim | 51.5 | 51.5 | **54.2** | 41.7 | 43.8 | NC-55 at 500 Hz | 47(N) |
 
-What does not change: the ranking of the variants, the reductions between them (V0 to V1 13.3 dB(A), V1 to
-V3 3.1 dB(A)), the mass budget (Table 8) and every conclusion that is based on differences. The corrected
-SIL values (43.8 dB) are still inside the 41-46 dB that completion centres report (report refs. 4, 5) and
-below the 48-52 dB VIP target. The corrected V3 (53.7 dB(A)) is about 24 dB above the 30 dB(A) indoor sleep value.
+What does not change: the ranking of the variants, the V0 to V1 reduction (13.3 dB(A)), the mass budget
+(Table 8), SIL. What changes with C4: V2 gains 0.5 dB(A) over V1 instead of 2.0, so V1 to V3 is 2.6 dB(A)
+instead of 3.1, and V2's NC is still set at 125 Hz. Per kilogram, the active trim (0.30 kg/m^2, 2.1 dB(A))
+is now far ahead of the metamaterial (1.00 kg/m^2, 0.5 dB(A)). The corrected SIL values (43.8 dB) are still
+inside the 41-46 dB that completion centres report (report refs. 4, 5) and below the 48-52 dB VIP target.
+The corrected V3 (54.2 dB(A)) is about 24 dB above the 30 dB(A) indoor sleep value.
 
 ### Reclined passenger (task A5): computed instead of the flat +2 dB
 
@@ -92,25 +121,25 @@ draw a lying layout.
 |---|---|---|---|---|---|
 | V0 bare shell | 70.1 | 72.2 | +2.1 | NC-70 | above NC-70 |
 | V1 conventional | 56.8 | 58.8 | +1.9 | NC-60 | NC-60 |
-| V2 + AMM | 54.8 | 56.8 | +2.0 | NC-55 | NC-55 |
-| V3 + active trim | 53.7 | 55.8 | +2.1 | NC-55 | NC-55 |
+| V2 + AMM | 56.3 | 58.3 | +2.0 | NC-55 | NC-60 |
+| V3 + active trim | 54.2 | 56.3 | +2.1 | NC-55 | NC-55 |
 
 The change is now computed per band (+1.3 to +2.2 dB) instead of assumed. It depends on where the head is,
 mainly on its distance from the window wall:
 
 | Lying head | Ear [x, y, z] (m) | Change per band (dB) | Change in dB(A), V0 | V3 lying dB(A) |
 |---|---|---|---|---|
-| bed along x, head aft, as far from the wall as seated | [0.3, 1.4, 0.65] | -0.8 to -0.4 | -0.5 | 53.2 |
-| bed along x, head forward | [2.4, 1.4, 0.65] | -0.2 to 0.0 | -0.1 | 53.7 |
-| reclined chair, not flat | [0.2, 1.4, 0.9] | -0.8 to -0.5 | -0.5 | 53.2 |
-| head 1.0 m from the wall | [0.3, 1.0, 0.65] | +0.5 to +1.2 | +1.1 | 54.9 |
-| head 0.8 m from the wall (default) | [0.3, 0.8, 0.65] | +1.3 to +2.2 | +2.1 | 55.8 |
-| head 0.5 m from the wall | [0.3, 0.5, 0.65] | +2.5 to +4.0 | +3.9 | 57.6 |
+| bed along x, head aft, as far from the wall as seated | [0.3, 1.4, 0.65] | -0.8 to -0.4 | -0.5 | 53.7 |
+| bed along x, head forward | [2.4, 1.4, 0.65] | -0.2 to 0.0 | -0.1 | 54.1 |
+| reclined chair, not flat | [0.2, 1.4, 0.9] | -0.8 to -0.5 | -0.5 | 53.6 |
+| head 1.0 m from the wall | [0.3, 1.0, 0.65] | +0.5 to +1.2 | +1.1 | 55.3 |
+| head 0.8 m from the wall (default) | [0.3, 0.8, 0.65] | +1.3 to +2.2 | +2.1 | 56.3 |
+| head 0.5 m from the wall | [0.3, 0.5, 0.65] | +2.5 to +4.0 | +3.9 | 58.0 |
 
 The report's +2 dB holds if the head comes to about 0.8 m from the window wall; if it stays 1.4 m away
 (bed along x as Figure 1's furniture suggests), lying is 0.5 dB quieter than seated. The +2 dB also relies
 on the seated ear at 1.4 m (Figure 1): with AS-9's 1.0 m the change to the same lying ear is only +0.3 dB.
-For sleep, V3 lying is 53-58 dB(A) in every case, 23-28 dB above the 30 dB(A) indoor value, so the
+For sleep, V3 lying is 54-58 dB(A) in every case, 24-28 dB above the 30 dB(A) indoor value, so the
 conclusion of report 6.4 holds.
 Not included: resonant (bay mode) radiation of the panels, the shielding of the seat back, and reflections
 (excluded by the task).
@@ -156,7 +185,7 @@ the rating "RC".
 |---|---|---|
 | O1 | Critical band of the orthotropic skin. The report uses the cabin sound speed (2336-2764 Hz). For waves from outside the lowest trace-matching frequency uses the outside sound speed (1716-2030 Hz); at the actual 55.6 deg incidence trace matching is at 2521-2983 Hz | Keeps the report's band: it lies between the two, so it is not clearly wrong |
 | O2 | The coincidence plateau is 7.1 dB below the mass law, and above it TL rises 14.8 dB/octave. Neither number is in the report text | Fitted to report Table 5 (tag FIT). Sharp/Cremer theory gives 9 dB/octave above coincidence; only V0 above 1 kHz depends on it |
-| O3 | Metamaterial: +8 dB over 80-200 Hz "from the metamaterial literature" (AS-10, no specific source). Tuned to f0 = 123 Hz, but its 1.0 kg/m^2 on the trim would move f0 to 106.5 Hz (V3: 103 Hz) | Keeps the report's gain and band (106.5 Hz is still inside 80-200 Hz). Metamaterial and actuator masses count in the mass budget only |
+| O3 | Metamaterial: +8 dB over 80-200 Hz "from the metamaterial literature" (AS-10, no specific source); tuned to f0 = 123 Hz, although its 1.0 kg/m^2 on the trim moves f0 to about 106 Hz | Settled by C4: the gain is computed from the layer, and its mass moves f0. What stays assumed are the resonator data (share 0.6, loss factor 0.15, tuning); V2 moves by at most 0.9 dB(A) over their ranges. Measured TL data of the actual material would replace them |
 | O4 | Receiver: the panel's near field is assumed to saturate, so the geometric term 10 log10(S / 2 pi r^2) (+0.4 dB at 1 m by the report's formula) is left out | As the report |
 | O5 | Source: acoustic efficiency 1e-5 and cruise thrust 55 kN have no source (AS-5). Every level moves one to one with 10 log10(eta F) | As the report, tagged ASM |
 | O6 | Flanking limit 48 dB (AS-8), fuel 3.5 %/h (5.3), active trim 7 dB over 50-250 Hz (AS-10, inside Misol 2019's measured 6.3-7.7 dB) | As the report |
@@ -180,6 +209,12 @@ features and kept the transfer-matrix model. Its curved, pressurised skin has me
 150 and 400 Hz (TL 6.8 dB in the 315 Hz band at the report's angle), the opposite of the report's curvature
 stiffening, which added about 6.4 dB(A); the old engine position and the sum over a 10 m cabin section,
 together with C1, made up the rest.
+
+Added:
+
+- `receiver.py`: the reclined passenger (task A5) from the finite window wall (section 2);
+- `amm.py`: the metamaterial gain computed from the layer (C4). The treatment leaf `resonator` marks the
+  layer; with C4 off the report's flat gain is used again.
 
 Fixed:
 

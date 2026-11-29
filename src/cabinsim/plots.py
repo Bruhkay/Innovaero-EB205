@@ -1,4 +1,4 @@
-"""Figures for the results dict of `cabinsim.model.run` (the report's Figures 1, 3, 4, 5 and Table 9).
+"""Figures for the results dict of `cabinsim.model.run` (report Figures 1, 4, 5 and Table 9; the reduction over V0 in place of Figure 3).
 
 Every function takes the results dict and returns a matplotlib Figure, so the same figures are used by
 the Streamlit app, notebooks and `python -m cabinsim.run --plots`.
@@ -128,68 +128,41 @@ def geometry_figure(results: dict) -> Figure:
 
 
 # ------------------------------------------------------------------ Figure 3: transmission loss
-def transmission_loss_figure(results: dict, names: list[str] | None = None, colors: dict | None = None) -> Figure:
-    """TL of the treated variants over the bare shell (report Figure 3), and below it how much more each
-    variant blocks than the bare shell at the ear (wall + active trim)."""
+def reduction_figure(results: dict, names: list[str] | None = None, colors: dict | None = None) -> Figure:
+    """How much more each treated variant blocks than the bare shell, at the ear (wall + active trim), with
+    the characteristic frequencies of the wall. Replaces report Figure 3 (the TL curves, which are almost
+    the same for V1 to V3); the TL values stay in results.json and spectra.csv."""
     bands = np.asarray(results["bands_hz"])
     colors = colors or solution_colors(results)
     cf = results["closed_form"]
     reference = next(iter(results["solutions"]))                  # the bare shell (first variant, V0)
     base = results["solutions"][reference]
     treated = [n for n in _selected(results, names) if n != reference]
-    with plt.rc_context(STYLE):
-        fig, (top, bottom) = plt.subplots(2, 1, figsize=(8.5, 7.2), sharex=True, constrained_layout=True,
-                                          gridspec_kw=dict(height_ratios=[3, 2]))
-    for ax in (top, bottom):
-        _apply_style(ax)
-        low, high = cf["critical_band_hz"]
-        ax.axvspan(low, high, color=GRID, zorder=0)
-        for f in [results["solutions"][n]["mass_air_mass_hz"] for n in treated[:1] if results["solutions"][n]["mass_air_mass_hz"]] \
-                + [cf["ring_frequency_hz"], cf["cavity_limit_hz"]]:
-            ax.axvline(f, color=REFERENCE, lw=0.9, ls=":")
-    top.annotate("critical band", ((low * high) ** 0.5, 0.97), xycoords=("data", "axes fraction"), ha="center",
-                 va="top", color=INK_SECONDARY, fontsize=8)
-    for f, text in ([(results["solutions"][treated[0]]["mass_air_mass_hz"], "f0")] if treated and
-                    results["solutions"][treated[0]]["mass_air_mass_hz"] else []) + \
-            [(cf["ring_frequency_hz"], "fr"), (cf["cavity_limit_hz"], "fl")]:
-        top.annotate(f"{text} {f:.0f}", (f, 0.02), xycoords=("data", "axes fraction"), rotation=90, xytext=(3, 0),
-                     textcoords="offset points", color=INK_SECONDARY, fontsize=8, va="bottom")
-
-    # top: TL, the bare shell as a neutral reference line
-    top.plot(bands, base["tl_db"], color=REFERENCE, lw=LINE_WIDTH, ls=(0, (1, 2)),
-             label=f"{base['label']} (reference)")
-    drawn: list[np.ndarray] = []
-    for name in treated:
-        solution = results["solutions"][name]
-        tl = np.asarray(solution["tl_db"])
-        if any(np.allclose(tl, other) for other in drawn):         # same wall as an earlier variant: dashed on top
-            top.plot(bands, tl, color=colors[name], lw=LINE_WIDTH, ls=(0, (4, 4)),
-                     label=f"{solution['label']} (same wall; active control acts at the ear)")
-        else:
-            _line(top, bands, tl, colors[name], solution["label"])
-        drawn.append(tl)
-    top.set_ylabel("Transmission loss (dB)")
-    _title(top, "Transmission loss of the sidewall")
-    _legend(top, loc="upper left")
-
-    # bottom: how much more than the bare shell each variant blocks, at the ear
+    fig, (ax,) = _new_figure(8.5, 4.6)
+    low, high = cf["critical_band_hz"]
+    ax.axvspan(low, high, color=GRID, zorder=0)
+    ax.annotate("critical band", ((low * high) ** 0.5, 0.03), xycoords=("data", "axes fraction"), ha="center",
+                va="bottom", color=INK_SECONDARY, fontsize=8)
+    f0 = next((results["solutions"][n]["mass_air_mass_hz"] for n in treated if results["solutions"][n]["mass_air_mass_hz"]), None)
+    for f, text in ([(f0, "f0")] if f0 else []) + [(cf["ring_frequency_hz"], "fr"), (cf["cavity_limit_hz"], "fl")]:
+        ax.axvline(f, color=REFERENCE, lw=0.9, ls=":")
+        ax.annotate(f"{text} {f:.0f}", (f, 0.98), xycoords=("data", "axes fraction"), rotation=90, xytext=(3, 0),
+                    textcoords="offset points", color=INK_SECONDARY, fontsize=8, va="top")
+    ax.axhline(0.0, color=AXIS, lw=1.0)
     base_ear = np.asarray(base["seated"]["total_db"])
-    bottom.axhline(0.0, color=AXIS, lw=1.0)
+    for name, flat in (results.get("amm_flat") or {}).items():          # the report's flat metamaterial gain
+        if name in treated:
+            ax.plot(bands, np.asarray(flat["tl_db"]) - np.asarray(base["tl_db"]), color=INK_SECONDARY, lw=1.2,
+                    ls=(0, (5, 3)), label=f"{results['solutions'][name]['label']} with the report's flat +8 dB (AS-10)")
+            break
     for name in treated:
         solution = results["solutions"][name]
-        _line(bottom, bands, base_ear - np.asarray(solution["seated"]["total_db"]), colors[name], solution["label"])
-    reductions = [base_ear - np.asarray(results["solutions"][n]["seated"]["total_db"]) for n in treated]
-    if len(reductions) > 1:                                         # where every treated wall is the same
-        same = np.all([np.isclose(r, reductions[0], atol=0.05) for r in reductions], axis=0) & (bands >= 300)
-        if same.any():
-            first = bands[same][0]
-            bottom.annotate(f"from {first:g} Hz all variants the same:\nmetamaterial and active trim act lower",
-                            (first, 0.97), xycoords=("data", "axes fraction"),
-                            xytext=(4, 0), textcoords="offset points", va="top", color=INK_SECONDARY, fontsize=8)
-    _band_axis(bottom)
-    bottom.set_ylabel(f"More than {base['label'].split()[0]} (dB)")
-    _title(bottom, f"Reduction over the {base['label']} at the ear (wall + active trim)")
-    _legend(bottom, loc="center right", fontsize=8.5)
+        _line(ax, bands, base_ear - np.asarray(solution["seated"]["total_db"]), colors[name], solution["label"])
+    _band_axis(ax)
+    ax.set_ylim(top=ax.get_ylim()[1] + 4)
+    ax.set_ylabel(f"More than {base['label'].split()[0]} (dB)")
+    _title(ax, f"Reduction over the {base['label']} at the ear (wall + active trim)")
+    _legend(ax, loc="upper right", fontsize=8.5)
     return fig
 
 
@@ -319,7 +292,7 @@ def all_figures(results: dict) -> dict[str, Figure]:
     """Every figure, keyed by a file-friendly name (used by the CLI --plots option)."""
     return {
         "geometry": geometry_figure(results),
-        "transmission_loss": transmission_loss_figure(results),
+        "reduction": reduction_figure(results),
         "spectra": spectra_figure(results),
         "nc": nc_figure(results),
         "ratings": ratings_figure(results),

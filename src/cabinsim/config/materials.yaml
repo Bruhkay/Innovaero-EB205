@@ -20,8 +20,10 @@ cavity_depth: {value: 0.125, unit: m, source: ASM, note: "Report AS-7: skin-to-t
 #   skin   bonded to the skin, moves with it: part of the outer leaf m1
 #   inner  the inner leaf m2 of the double wall
 #   cavity fills the cavity (absorbent); not a leaf
-#   device resonant devices (metamaterial cells, inertial actuators). Their acoustic effect is the gain
-#          in model.yaml (report AS-10); their mass counts in the mass budget only
+#   device devices (inertial actuators of the active trim). Their acoustic effect is the gain in
+#          model.yaml (report AS-10); their mass counts in the mass budget only
+#   resonator  metamaterial cells on the trim. With model.yaml amm_model.method = flat (the report) as
+#          `device`; with method = resonator their TL gain is computed from this mass (amm.py)
 treatments:
   cld:
     label: "Constrained-layer damping, 25 % coverage"
@@ -38,7 +40,7 @@ treatments:
   amm_mpp:
     label: "Membrane acoustic metamaterial + micro-perforated layer"
     surface_mass: {value: 1.00, unit: kg/m^2, source: ASM, note: "Report Table 8"}
-    leaf: device
+    leaf: resonator
   active_trim:
     label: "Active trim actuators and electronics"
     surface_mass: {value: 0.30, unit: kg/m^2, source: ASM, note: "Report Table 8"}

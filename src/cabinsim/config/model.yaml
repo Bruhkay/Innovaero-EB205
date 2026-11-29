@@ -42,13 +42,30 @@ amm_gain:
   value: 8.0
   unit: dB
   source: ASM
-  note: "Report AS-10: metamaterial TL gain ('from the metamaterial literature', no specific source given)"
+  note: "Report AS-10: metamaterial TL gain ('from the metamaterial literature', no specific source given). Used only with the correction amm_resonator off"
 
 amm_band:
   value: [80.0, 200.0]
   unit: Hz
   source: ASM
   note: "Report AS-10: band of the metamaterial gain, around the mass-air-mass resonance"
+
+amm_model:
+  resonant_fraction:
+    value: 0.6
+    unit: "-"
+    source: ASM
+    note: "Share of the AMM mass that moves on the membranes (the rest is frame and membrane, moving with the trim). Membrane AMM cells carry a central mass on a light membrane"
+  tuning_frequency:
+    value: auto
+    unit: Hz
+    source: ASM
+    note: "auto = the mass-air-mass frequency of the wall with the AMM mass on the trim (report 6.1: the AMM is tuned to f0); or a number in Hz"
+  loss_factor:
+    value: 0.15
+    unit: "-"
+    source: ASM
+    note: "Damping of the membrane resonators; typical 0.05-0.3 for AMM cells. V2 changes by 0.3 dB(A) over that range"
 
 anc_gain:
   value: 7.0
@@ -62,12 +79,13 @@ anc_band:
   source: LIT
   note: "Report AS-10. Misol (2019) found no reduction above about 390 Hz"
 
+field_incidence_limit:
+  value: 78.0
+  unit: deg
+  source: LIT
+  note: "Largest angle of a diffuse incident field (Beranek and Ver 1992), the assumption behind the report's field-incidence TL; used by the computed AMM gain and the reclined comparison"
+
 receiver:
-  max_incidence:
-    value: 78.0
-    unit: deg
-    source: LIT
-    note: "Field incidence limit for the diffuse incident field of the reclined comparison (Beranek and Ver 1992), the assumption behind the report's field-incidence TL"
   directions:
     value: 160
     unit: "-"
@@ -113,3 +131,8 @@ corrections:
     unit: "-"
     source: ASM
     note: "Counts the 0.40 kg/m^2 damping layer (bonded to the skin) in the outer leaf m1, as smeared mass. The report used m1 = 6.28 kg/m^2 although Table 8 adds the layer"
+  amm_resonator:
+    value: true
+    unit: "-"
+    source: LIT
+    note: "Computes the metamaterial's TL gain from its layer (leaf 'resonator'): resonators on the trim leaf in a transfer-matrix double wall (amm.py), instead of the report's flat +8 dB over 80-200 Hz (AS-10), which has no source"
