@@ -56,7 +56,8 @@ def print_report(results: dict) -> None:
 
     for name, flat in (results.get("amm_flat") or {}).items():
         sol = results["solutions"][name]
-        print(f"metamaterial computed (resonators tuned to {sol['amm_tuning_hz']:.0f} Hz): {sol['label']} "
+        tuning = ", ".join(f"{t:.0f}" for t in sol["amm_tuning_hz"])
+        print(f"metamaterial computed (resonators tuned to {tuning} Hz): {sol['label']} "
               f"{sol['seated']['dba']:.1f} dB(A); with the report's flat +8 dB it would be {flat['dba']:.1f}")
 
     print("\nCorrections ledger: seated dB(A) as each correction is switched on (docs/CORRECTIONS.md)")

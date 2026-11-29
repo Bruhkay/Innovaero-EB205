@@ -45,7 +45,21 @@ def test_resonator_method_in_the_model(params):
     computed = run(params, {"amm_resonator": True})["solutions"]
     flat = run(params, {"amm_resonator": False})["solutions"]
     v2 = computed["V2_amm_mpp"]
-    assert v2["amm_tuning_hz"] == pytest.approx(105.5, abs=0.5)        # f0 with the AMM mass on the trim
+    assert v2["amm_tuning_hz"] == pytest.approx([params.model["amm_model"]["tuning_frequency"]])
     assert computed["V1_passive"]["amm_gain_db"] is None                  # no resonator layer, no gain
     assert computed["V1_passive"]["seated"]["dba"] == pytest.approx(flat["V1_passive"]["seated"]["dba"])
     assert flat["V2_amm_mpp"]["seated"]["dba"] < v2["seated"]["dba"] < computed["V1_passive"]["seated"]["dba"]
+
+
+def test_auto_tuning_is_f0_with_the_metamaterial_mass(params):
+    edited = params.copy()
+    edited.model["amm_model"]["tuning_frequency"] = "auto"
+    assert run(edited)["solutions"]["V2_amm_mpp"]["amm_tuning_hz"] == pytest.approx([105.5], abs=0.5)
+
+
+def test_blanket_damps_the_oblique_cavity_resonances():
+    """With the blanket the double wall transmits less above f0 (Sharp's absorbent cavity)."""
+    f = np.array([200.0, 300.0, 400.0])
+    bare = amm.double_wall_transmission(f, M1, M2, GAP, RHO, C, 78.0)
+    lined = amm.double_wall_transmission(f, M1, M2, GAP, RHO, C, 78.0, blanket_m=0.0508, flow_resistivity=12000.0)
+    assert np.all(10 * np.log10(bare / lined) > 3.0)

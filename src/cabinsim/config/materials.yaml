@@ -16,14 +16,20 @@ fuselage:
 
 cavity_depth: {value: 0.125, unit: m, source: ASM, note: "Report AS-7: skin-to-trim cavity 125 mm"}
 
+# The fibrous blanket in the cavity, as an equivalent fluid (used by the computed metamaterial gain, amm.py).
+# Its thickness is the surface mass of the `cavity` layers divided by this density, against the skin.
+cavity_absorber:
+  density: {value: 6.7, unit: kg/m^3, source: LIT, note: "Report Table 6, Johns Manville Microlite AA 0.42 pcf data sheet [17]; 0.34 kg/m^2 / 6.7 = 50.8 mm"}
+  flow_resistivity: {value: 12000.0, unit: Pa*s/m^2, source: ASM, note: "Not in the data sheet. Bies and Hansen fibre formula gives 12-26 kPa s/m^2 for 1.5-2 um glass fibres at 6.7 kg/m^3; the low end is taken"}
+
 # Treatment layers: surface mass and where the mass sits in the double wall.
 #   skin   bonded to the skin, moves with it: part of the outer leaf m1
 #   inner  the inner leaf m2 of the double wall
 #   cavity fills the cavity (absorbent); not a leaf
 #   device devices (inertial actuators of the active trim). Their acoustic effect is the gain in
 #          model.yaml (report AS-10); their mass counts in the mass budget only
-#   resonator  metamaterial cells on the trim. With model.yaml amm_model.method = flat (the report) as
-#          `device`; with method = resonator their TL gain is computed from this mass (amm.py)
+#   resonator  metamaterial cells on the trim. Their TL gain is computed from this mass (amm.py, correction
+#          amm_resonator); with that correction off they count as `device` (the report's flat gain)
 treatments:
   cld:
     label: "Constrained-layer damping, 25 % coverage"

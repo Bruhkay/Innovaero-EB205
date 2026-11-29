@@ -112,7 +112,7 @@ def leaf_masses(setup: Setup, solution: dict) -> dict:
     m_skin = skin["density"] * skin["thickness"]
     m1 = m_skin + (by_leaf["skin"] if setup.corrections["skin_damping_mass"] else 0.0)
     return dict(skin_kg_m2=m_skin, m1_kg_m2=m1, m2_kg_m2=by_leaf["inner"], resonator_kg_m2=by_leaf["resonator"],
-                added_kg_m2=sum(by_leaf.values()))
+                cavity_kg_m2=by_leaf["cavity"], added_kg_m2=sum(by_leaf.values()))
 
 
 def wall_tl(setup: Setup, solution: dict) -> dict:
@@ -157,12 +157,15 @@ def amm_gain(setup: Setup, solution: dict, masses: dict, depth: float, limit_hz:
         return zero, None
     settings, cabin = model["amm_model"], setup.flight.cabin
     tuning = settings["tuning_frequency"]
-    tuning = (wall.mass_air_mass_frequency(m1, m2 + mass, depth, cabin.pressure_pa) if tuning in (None, "auto")
-              else float(tuning))
+    tuning = ([wall.mass_air_mass_frequency(m1, m2 + mass, depth, cabin.pressure_pa)] if tuning in (None, "auto")
+              else [float(t) for t in np.atleast_1d(tuning)])
+    absorber = setup.params.materials["cavity_absorber"]
     gain = amm.amm_gain_db(setup.frequencies_hz, m1, m2, mass, float(settings["resonant_fraction"]), tuning,
                            float(settings["loss_factor"]), depth, cabin.density_kg_m3, cabin.sound_speed_m_s,
-                           float(model["field_incidence_limit"]), limit_hz)
-    return gain, float(tuning)
+                           float(model["field_incidence_limit"]), limit_hz,
+                           blanket_m=masses["cavity_kg_m2"] / float(absorber["density"]),
+                           flow_resistivity=float(absorber["flow_resistivity"]))
+    return gain, tuning
 
 
 def receiver_offset_db(setup: Setup) -> float:
