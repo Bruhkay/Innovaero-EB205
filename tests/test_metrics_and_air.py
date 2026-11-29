@@ -37,7 +37,10 @@ def test_isa_tropopause_and_sea_level():
 
 
 def test_cruise_condition(flight):
-    assert flight.outside.sound_speed_m_s == pytest.approx(296.5, abs=0.2)
-    assert flight.outside.density_kg_m3 == pytest.approx(0.380, abs=0.002)
-    assert flight.flight_speed_m_s == pytest.approx(252.0, abs=0.5)
+    """Report Table 1 (36 000 ft, M 0.85, cabin 6 000 ft)."""
+    assert flight.outside.sound_speed_m_s == pytest.approx(295.2, abs=0.2)
+    assert flight.outside.density_kg_m3 == pytest.approx(0.365, abs=0.002)
+    assert flight.outside.impedance_rayl == pytest.approx(107.8, abs=0.2)
+    assert flight.cabin.impedance_rayl == pytest.approx(330.1, abs=0.2)
+    assert flight.flight_speed_m_s == pytest.approx(250.9, abs=0.5)
     assert flight.pressure_difference_pa > 50e3      # cabin pressure pushes the skin outwards

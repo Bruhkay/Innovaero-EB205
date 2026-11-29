@@ -7,10 +7,10 @@
 # `verify:` links an entry to the verification list in EB205.pdf (pp. 7-8).
 
 cruise_altitude:
-  value: 10668.0
+  value: 10972.8
   unit: m
-  source: ASM
-  note: "35 000 ft, typical long-haul cruise level"
+  source: DOC
+  note: "36 000 ft, report Table 1 (task statement)"
 
 cruise_mach:
   value: 0.85

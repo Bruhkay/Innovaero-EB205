@@ -2,10 +2,50 @@
 
 Simulation software of team EB205 (Lufthansa Technik InnovAero 2026): how engine and
 boundary-layer noise get through the sidewall of a Boeing 787-9 into a VIP cabin, and how much
-each treatment (passive layers, shunted piezo patches, active trim panel) takes away.
+each treatment takes away. Solutions follow the team's report (Table 8):
+
+| Key | Content |
+|---|---|
+| `V0_bare` | bare 4 mm CFRP fuselage tube (reference) |
+| `V1_passive` | V0 + constrained-layer damping + insulation blanket + interior trim with septum |
+| `V2_amm_mpp` | V1 + acoustic metamaterial (resonant mass layer tuned to the mass-air-mass f0) + micro-perforated trim |
+| `V3_active_trim` | V2 with the passive trim replaced by an active trim panel (PZT + FxLMS) |
+| `V3_1_anc` | V2 + headrest ANC (loudspeakers + error microphones, FxLMS) |
+
+`python -m cabinsim.run --report-scenario` reproduces the report's assumptions (no TBL, one engine, anechoic cabin, ear at 1.0 m / 1.2 m). The shunted-piezo bay model is kept as a concept (`piezo_shunt: true`), but no variant uses it.
 
 The physics core is a plain Python package (`cabinsim`, numpy/scipy) that runs on its own,
 from a notebook, or from the command line.
+
+### App pages
+
+`python -m streamlit run app/app.py` opens the team tool. Input pages come first:
+
+- **Materials**: every material of `materials.yaml` in editable tables (solids, panels, blankets, viscoelastic
+  damping cores). Add a row to define a new material, check the constrained-layer damping preview, and download or
+  load a `materials.yaml`.
+- **Solutions**: the sidewall build-up of each variant, including the CLD layers (core, foil, coverage).
+- **Validation**: 24 formula checks against closed forms, a second numerical route or published values
+  (ISA, mass law, coincidence, mass-air-mass, RKU, Maa vs Crandall, A-weighting, SIL, NC, ISO 532-1), plus a
+  button that runs the unit tests. The same checks run in `python -m cabinsim.formula_checks` and in pytest.
+
+The sidebar picks the scenario (full model or the report's assumptions) and the run settings.
+
+### Constrained-layer damping
+
+With `skin.cld.enabled: true` the skin damping is computed with the Ross-Kerwin-Ungar model
+(`cabinsim/cld.py`): the loss factor and bending stiffness depend on frequency and follow from the
+viscoelastic core (G', beta, thickness), the constraining foil and the coverage. The mass of the layers
+replaces `added_mass`. With `enabled: false` the lumped `added_mass` and `added_loss_factor` are used.
+
+### Windows, flanking and SIL3
+
+- The cabin windows are a parallel path (`fuselage.yaml` → `window`): 787 window 27 x 47 cm, three acrylic panes,
+  solved with the same TMM and TBL model as the wall; each sidewall panel gets its glazing share
+  (`cabinsim/sidewall/window.py`). The run table shows the window share of the transmitted power.
+- Trim attachment spacing e = 0.65 m (brackets on every second frame, two rows per panel, as on the HAW Hamburg
+  A320 segment). `bridge.flanking_cap: true` replaces Sharp's bridge path by the report's flat 48 dB limit (AS-8).
+- SIL3 (1, 2, 4 kHz octaves) is reported next to the 4-band SIL; cabin targets in the literature use SIL3.
 
 ## Install
 

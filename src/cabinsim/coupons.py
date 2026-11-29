@@ -46,7 +46,7 @@ def _flat(plate):
 
 def coupon_bare_bay(params: Params, flight: FlightCondition, folder: Path) -> dict:
     """C1: bay modes and normal-incidence TL of the bare skin bay (no patches)."""
-    sidewall = build_sidewall("V0", params.solutions["V0_baseline"], params.materials, params.fuselage, flight)
+    sidewall = build_sidewall("V0", params.solutions["V0_bare"], params.materials, params.fuselage, flight)
     skin = sidewall.skin
     a, b = params.fuselage["frame_pitch"], params.fuselage["stringer_pitch"]
     unpressurised = skin.with_changes(tension_axial_n_m=0.0, tension_circ_n_m=0.0)
@@ -72,7 +72,7 @@ def coupon_bare_bay(params: Params, flight: FlightCondition, folder: Path) -> di
 
 def coupon_single_patch(params: Params, flight: FlightCondition, folder: Path) -> dict:
     """C2: one PZT patch on the flat bay, tuned RL shunt on mode (1,1)."""
-    sidewall = build_sidewall("V0", params.solutions["V0_baseline"], params.materials, params.fuselage, flight)
+    sidewall = build_sidewall("V0", params.solutions["V0_bare"], params.materials, params.fuselage, flight)
     skin = _flat(sidewall.skin)
     a, b = params.fuselage["frame_pitch"], params.fuselage["stringer_pitch"]
     piezo = piezo_constants(params.materials["piezo"][params.piezo["material"]])
@@ -104,7 +104,7 @@ def coupon_layered_wall(params: Params, flight: FlightCondition, folder: Path) -
     spec = {}
     columns, data = ["frequency_hz"], []
     walls = {}
-    for name in ("V0_baseline", "V1_passive"):
+    for name in ("V0_bare", "V1_passive"):
         sidewall = build_sidewall(name, params.solutions[name], params.materials, params.fuselage, flight)
         layers = [replace(layer, plate=_flat(layer.plate)) if isinstance(layer, PlateLayer) else layer
                   for layer in sidewall.layers]
@@ -125,7 +125,7 @@ def coupon_layered_wall(params: Params, flight: FlightCondition, folder: Path) -
 
 def coupon_active_panel(params: Params, flight: FlightCondition, folder: Path) -> dict | None:
     """C4: trim-panel plant, free field: actuator 1 -> head-centre point, and cavity pressure -> head."""
-    name = next((n for n, s in params.solutions.items() if s["active_trim"]), None)
+    name = next((n for n, s in params.solutions.items() if s.get("active_trim", False)), None)
     if name is None:
         return None
     geometry = active_trim_geometry(params, flight, name)

@@ -23,7 +23,7 @@ def test_mass_law_slope_is_6_db_per_octave():
 
 
 def test_f11_matches_archive_value(params):
-    skin = solid_plate(params.materials["solids"]["CFRP_QI"], params.solutions["V0_baseline"]["skin"]["thickness"])
+    skin = solid_plate(params.materials["solids"]["CFRP_QI"], params.solutions["V0_bare"]["skin"]["thickness"])
     f11 = cf.bay_fundamental_frequency(skin.bending_stiffness_nm, skin.surface_mass_kg_m2,
                                        params.fuselage["frame_pitch"], params.fuselage["stringer_pitch"])
     assert f11 == pytest.approx(335.0, rel=0.01)
@@ -70,7 +70,7 @@ def test_windowed_radiation_efficiency_limits():
 def test_wavenumber_integral_reproduces_diffuse_transmission(params, flight, frequency):
     """A diffuse field pushed through the TBL wavenumber integral must give the same tau as the
     angle average. This checks all the factors of 2 and pi in the TBL path."""
-    sidewall = build_sidewall("V0", params.solutions["V0_baseline"], params.materials, params.fuselage, flight)
+    sidewall = build_sidewall("V0", params.solutions["V0_bare"], params.materials, params.fuselage, flight)
     k1 = 2 * np.pi * frequency / flight.outside.sound_speed_m_s
 
     def diffuse(kx, ky):
@@ -89,7 +89,7 @@ def test_wavenumber_integral_reproduces_diffuse_transmission(params, flight, fre
 
 def test_finite_panel_raises_low_frequency_tl(params, flight):
     """A small radiating panel radiates poorly at low frequency, so TL goes up."""
-    sidewall = build_sidewall("V0", params.solutions["V0_baseline"], params.materials, params.fuselage, flight)
+    sidewall = build_sidewall("V0", params.solutions["V0_bare"], params.materials, params.fuselage, flight)
     panel = FinitePanel(1.066, 0.8)
     k2 = 2 * np.pi * 63.0 / flight.cabin.sound_speed_m_s
     z_finite = flight.cabin.impedance_rayl * windowed_radiation_efficiency(k2, 0.0, 0.0, panel.length_axial_m, panel.length_circ_m)

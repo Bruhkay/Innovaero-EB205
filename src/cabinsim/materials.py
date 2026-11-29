@@ -9,6 +9,29 @@ VACUUM_PERMITTIVITY = 8.8541878128e-12   # F/m
 
 
 @dataclass(frozen=True)
+class DampingCurve:
+    """Frequency-dependent bending stiffness ratio D(f)/D0 and loss factor eta(f), e.g. from the CLD model.
+
+    `membrane_loss_factor` is the loss of the in-plane (curvature) stiffness, which shear damping does not raise.
+    Tuples keep the object hashable; values are interpolated on log frequency and held at the ends.
+    """
+    frequency_hz: tuple[float, ...]
+    stiffness_ratio: tuple[float, ...]
+    loss_factor: tuple[float, ...]
+    membrane_loss_factor: float
+
+    def _at(self, values, omega):
+        f = np.maximum(np.asarray(omega, float) / (2 * np.pi), 1e-6)
+        return np.interp(np.log(f), np.log(self.frequency_hz), values)
+
+    def stiffness_ratio_at(self, omega):
+        return self._at(self.stiffness_ratio, omega)
+
+    def loss_factor_at(self, omega):
+        return self._at(self.loss_factor, omega)
+
+
+@dataclass(frozen=True)
 class Plate:
     """Thin plate (Kirchhoff) with optional membrane tension and curvature. SI units.
 
@@ -19,6 +42,8 @@ class Plate:
     tension_axial_n_m       N_x, in-plane tension along the fuselage axis
     tension_circ_n_m        N_y, in-plane tension around the fuselage
     curvature_radius_m      R (inf for a flat panel)
+    damping_curve           optional frequency-dependent D and eta (constrained-layer damping, cabinsim.cld);
+                            `loss_factor` then holds its 100-2000 Hz mean for reporting
     """
     surface_mass_kg_m2: float
     bending_stiffness_nm: float
@@ -28,6 +53,19 @@ class Plate:
     tension_axial_n_m: float = 0.0
     tension_circ_n_m: float = 0.0
     curvature_radius_m: float = np.inf
+    damping_curve: DampingCurve | None = None
+
+    def bending_loss_at(self, omega):
+        """eta of the bending term at angular frequency omega."""
+        return self.loss_factor if self.damping_curve is None else self.damping_curve.loss_factor_at(omega)
+
+    def membrane_loss_at(self, omega):
+        return self.loss_factor if self.damping_curve is None else self.damping_curve.membrane_loss_factor
+
+    def bending_stiffness_at(self, omega):
+        if self.damping_curve is None:
+            return self.bending_stiffness_nm
+        return self.bending_stiffness_nm * self.damping_curve.stiffness_ratio_at(omega)
 
     def with_changes(self, **changes) -> "Plate":
         return replace(self, **changes)

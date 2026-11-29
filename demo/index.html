@@ -15,22 +15,22 @@
   <section class="hero">
     <h1>A quieter VIP cabin for the Boeing 787-9</h1>
     <p>Engine noise and the turbulent boundary layer shake the composite skin; the sidewall lets part of that
-      energy into the cabin. We stack three treatments on the sidewall and model each one from the engine
-      to the passenger's ear.</p>
+      energy into the cabin. Starting from the bare CFRP shell (V0) we stack the treatments of the report and model
+      each one from the engine to the passenger's ear.</p>
   </section>
 
   <div class="grid3">
-    <div class="card"><h2>1 · Passive layers</h2><p class="sub">Damping layer on the skin, denser blanket and a
-      heavy septum in the cavity. Works at every frequency and costs mass.</p></div>
-    <div class="card"><h2>2 · Shunted piezo patches</h2><p class="sub">PZT patches on each skin bay, each wired to a
-      tuned RL circuit that turns the bay's vibration into heat at its resonance.</p></div>
-    <div class="card"><h2>3 · Active trim panel</h2><p class="sub">Piezo actuators on the trim panel and error
-      microphones at head height; an FxLMS controller cancels the engine tones around the head.</p></div>
+    <div class="card"><h2>V1 · Conventional wall</h2><p class="sub">Constrained-layer damping on the skin, fibreglass
+      blanket and a trim panel with a bonded septum: the classic double wall.</p></div>
+    <div class="card"><h2>V2 · Metamaterial + MPP</h2><p class="sub">V1 plus a membrane acoustic metamaterial on the
+      trim, tuned to the double wall's mass-air-mass resonance, and a micro-perforated trim face.</p></div>
+    <div class="card"><h2>V3 · Active trim / V3.1 · ANC</h2><p class="sub">V3: the trim becomes an active panel (piezo
+      actuators, FxLMS, error microphones at the head). V3.1: V2 plus headrest loudspeakers doing the same.</p></div>
   </div>
 
   <div class="card" style="margin-top:16px">
     <h2>Model results at the passenger's head</h2>
-    <p class="sub">Window seat on the engine side, cruise at 35 000 ft, Mach 0.85. VIP target:
+    <p class="sub">Window seat on the engine side, cruise at 36 000 ft, Mach 0.85. VIP target:
       <span id="target"></span> SIL.</p>
     <div class="table-wrap"><table class="results" id="results"></table></div>
     <p class="sub" style="margin-top:8px">Differences between solutions are more reliable than absolute levels.
@@ -47,7 +47,7 @@
     <a class="card" href="quiet_zone.html"><h2>Quiet zone</h2><p class="sub">How large the zone of silence around
       the head is, and why it shrinks with frequency.</p></a>
     <a class="card" href="bay.html"><h2>Skin bay</h2><p class="sub">One skin bay vibrating, with the piezo
-      patches short-circuited and shunted.</p></a>
+      patches short-circuited and shunted (optional concept, not one of V0–V3.1).</p></a>
     <a class="card" href="heatmap.html"><h2>3D heat map</h2><p class="sub">Where the engines hit the fuselage
       hardest.</p></a>
   </div>
@@ -65,8 +65,9 @@
       <li><b>Sidewall</b>: transfer matrix method (TMM), layer by layer, by angle of incidence; finite-panel radiation
         (Villot windowing); structure-borne bridge path (Sharp). The TBL path integrates its wavenumber spectrum
         against the same TMM.</li>
-      <li><b>Treatments</b>: V1 changes the layers; V2 adds the modal piezo-shunt bay model (Hagood &amp; von Flotow);
-        V3 adds the active trim panel with an FxLMS controller simulated in time.</li>
+      <li><b>Treatments</b>: V1 builds the double wall; V2 adds a locally resonant mass layer (AMM) in the TMM and the
+        Maa micro-perforated panel to the cabin absorption; V3 replaces the trim by an active panel and V3.1 adds
+        headrest loudspeakers, both with an FxLMS controller simulated in time.</li>
       <li><b>Cabin</b>: reverberant field (Sabine) + direct field of the nearest panels → band levels at the head →
         SIL (mean of the 500–4000 Hz octaves) and dB(A).</li>
     </ol>

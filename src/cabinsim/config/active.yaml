@@ -163,3 +163,22 @@ random_seed:
   unit: "-"
   source: ASM
   note: "Seed for noise and diffuse-field phases (results are reproducible)"
+
+# Headrest ANC (V3.1): loudspeakers in the headrest, same error microphones and FxLMS settings.
+headrest_speaker_offsets:
+  value: [[-0.25, 0.0, 0.30], [0.25, 0.0, 0.30]]
+  unit: m
+  source: ASM
+  note: "Two loudspeakers 0.25 m either side of the head centre (axially), 0.30 m further into the cabin. Placement matters: tested layouts give 2-7 dB at 115/230 Hz in the 30 x 30 x 20 cm head box and 12-30 dB at the error microphones"
+
+headrest_speaker_gain:
+  value: 2.0e-4
+  unit: "m^3/s per V"
+  source: ASM
+  note: "Volume velocity per volt of a small (~80 mm) headrest driver above its resonance; treated as flat"
+
+headrest_speaker_resonance:
+  value: 80.0
+  unit: Hz
+  source: ASM
+  note: "Driver resonance: below it the volume velocity falls as a second-order high-pass"

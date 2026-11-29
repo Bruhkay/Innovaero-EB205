@@ -9,23 +9,25 @@ The result is a plain dict, ready for JSON.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable
 
 import numpy as np
 from scipy.interpolate import RegularGridInterpolator
 
 from . import metrics
-from .active_control.simulation import AncGeometry, build_geometry, simulate_broadband, simulate_tonal
+from .active_control.simulation import (AncGeometry, build_geometry, build_headrest_geometry, simulate_broadband,
+                                        simulate_tonal)
 from .atmosphere import FlightCondition, flight_condition
-from .cabin import (CabinRoom, DirectFieldWeights, absorption_per_band, direct_field_weights, direct_mean_square,
-                    reverberant_mean_square, room_constant_m2)
+from .cabin import (CabinRoom, DirectFieldWeights, absorption_per_band, absorption_with_mpp, direct_field_weights,
+                    direct_mean_square, reverberant_mean_square, room_constant_m2)
 from .geometry import (PanelGrid, Projection, cylinder_panels, free_field_level_db, head_position,
                        project_point_source)
 from .materials import given_plate, piezo_constants
 from .params import Params
 from .piezo_shunt import ShuntedBay, patch_mass_per_area, patches_from_config, shunt_delta_tl_db
 from .sidewall import closed_form as cf
+from .sidewall.window import build_window, window_area_fraction, window_enabled
 from .sidewall.stack import Sidewall, build_sidewall
 from .sidewall.transmission import (FinitePanel, TransmissionTables, incidence_tables, tbl_transmission)
 from .source import EngineSpectrum, band_index_of, engine_positions, engine_spectrum
@@ -47,11 +49,15 @@ class Shared:
     boundary_layer: BoundaryLayer
     tbl_mean_square_pa2: np.ndarray
     room: CabinRoom
+    absorption: np.ndarray
     room_constant_m2: np.ndarray
     head_m: np.ndarray
     direct: DirectFieldWeights
     finite_panel: FinitePanel
+    window_fraction: np.ndarray | None = None
+    window_panel: FinitePanel | None = None
     shunt_cache: dict = field(default_factory=dict)
+    window_cache: dict = field(default_factory=dict)
 
 
 def build_shared(params: Params, fast: bool = False) -> Shared:
@@ -71,12 +77,20 @@ def build_shared(params: Params, fast: bool = False) -> Shared:
                      floor_z_m=fus["floor_height"])
     head = head_position(fus["radius"], fus["sidewall_depth"], fus["floor_height"], cab["seat_x"],
                          cab["head_height_above_floor"], cab["head_distance_from_trim"], cab["seat_side"])
+    absorption = absorption_per_band(bands, cab)
+    window_fraction = window_panel = None
+    if window_enabled(fus):
+        window_fraction = window_area_fraction(panels, fus["window"], fus["floor_height"],
+                                               np.deg2rad(params.numerics["panel_angle"]))
+        window_panel = FinitePanel(fus["window"]["width"], fus["window"]["height"],
+                                   tuple(params.numerics["window_quadrature"]))
     return Shared(params=params, fast=fast, flight=flight, bands_hz=bands,
                   engine=engine_spectrum(bands, params.engine), panels=panels, projections=projections,
                   boundary_layer=layer, tbl_mean_square_pa2=band_mean_square_pa2(bands, layer), room=room,
-                  room_constant_m2=room_constant_m2(room.surface_m2, absorption_per_band(bands, cab)),
+                  absorption=absorption, room_constant_m2=room_constant_m2(room.surface_m2, absorption),
                   head_m=head, direct=direct_field_weights(panels, trim_radius, head, tuple(fus["trim_panel_size"])),
-                  finite_panel=FinitePanel(*fus["trim_panel_size"], tuple(params.numerics["window_quadrature"])))
+                  finite_panel=FinitePanel(*fus["trim_panel_size"], tuple(params.numerics["window_quadrature"])),
+                  window_fraction=window_fraction, window_panel=window_panel)
 
 
 # ------------------------------------------------------------------ engine path on every panel
@@ -130,7 +144,7 @@ def shunted_bay(params: Params, flight: FlightCondition, sidewall: Sidewall) -> 
 
 def shunt_effect(shared: Shared, sidewall: Sidewall) -> tuple[np.ndarray, list[dict]]:
     """Band dTL of the shunted patches on this skin (cached: V2 and V3 share the same skin)."""
-    key = (sidewall.skin.surface_mass_kg_m2, sidewall.skin.loss_factor)
+    key = (sidewall.skin.surface_mass_kg_m2, sidewall.skin.loss_factor, sidewall.skin.damping_curve)
     if key in shared.shunt_cache:
         return shared.shunt_cache[key]
     p, num = shared.params, shared.params.numerics
@@ -157,8 +171,39 @@ def level_summary(bands_hz: np.ndarray, mean_square_by_path: dict[str, np.ndarra
                           for k, v in mean_square_by_path.items()},
                 total_db=total_db.tolist(),
                 sil_db=metrics.speech_interference_level(bands_hz, total_db),
+                sil3_db=metrics.speech_interference_level_3(bands_hz, total_db),
                 dba=metrics.a_weighted_level(bands_hz, total_db),
-                oaspl_db=metrics.overall_level(total_db))
+                oaspl_db=metrics.overall_level(total_db),
+                loudness_sone=metrics.loudness_sone(bands_hz, total_db),
+                **metrics.noise_criterion(bands_hz, total_db),
+                **metrics.room_criterion_mark2(bands_hz, total_db))
+
+
+def window_path(shared: Shared, with_inner_pane: bool, n_sub: int, log: Callable[[str], None]) -> tuple:
+    """Incidence tables and TBL transmission of the window stack (cached: same for every treated wall)."""
+    if with_inner_pane in shared.window_cache:
+        return shared.window_cache[with_inner_pane]
+    p, num = shared.params, shared.params.numerics
+    log("  window path: panes TMM and TBL")
+    window = build_window(p.fuselage["window"], p.materials, with_inner_pane)
+    tables = incidence_tables(shared.bands_hz, window, shared.flight, shared.window_panel, {"enabled": False},
+                              num["incidence_angles"], num["azimuth_angles"], n_sub, num["bridge_incidence_angles"])
+    tbl = None
+    if p.tbl["enabled"]:
+        n_k = num["tbl_wavenumbers"] // 2 if shared.fast else num["tbl_wavenumbers"]
+        tbl = tbl_transmission(shared.bands_hz, window, shared.flight, shared.boundary_layer, shared.tbl_mean_square_pa2,
+                               wavenumber_spectrum(p.tbl["wavenumber_model"]), p.tbl["corcos_alpha_streamwise"],
+                               p.tbl["corcos_alpha_spanwise"], shared.window_panel, tables, n_k, num["tbl_directions"], n_sub)
+    shared.window_cache[with_inner_pane] = (window, tables, tbl)
+    return shared.window_cache[with_inner_pane]
+
+
+def apply_flanking_cap(tables: TransmissionTables, bridge_cfg: dict, sidewall: Sidewall) -> TransmissionTables:
+    """Report option (AS-8): no Sharp bridge; the treated wall's tau is floored at 10^(-cap/10)."""
+    if not bridge_cfg.get("flanking_cap", False) or sidewall.bare:
+        return tables
+    floor = 10 ** (-bridge_cfg["cap_db"] / 10)
+    return replace(tables, tau_air=np.maximum(tables.tau_air, floor), bridge_transfer=np.zeros_like(tables.bridge_transfer))
 
 
 def evaluate_solution(shared: Shared, name: str, log: Callable[[str], None]) -> dict:
@@ -166,12 +211,19 @@ def evaluate_solution(shared: Shared, name: str, log: Callable[[str], None]) -> 
     solution = p.solutions[name]
     sidewall = build_sidewall(name, solution, p.materials, p.fuselage, shared.flight, piezo_mass_per_area(p))
     n_sub = 2 if shared.fast else num["subfrequencies_per_band"]
-    tables = incidence_tables(shared.bands_hz, sidewall, shared.flight, shared.finite_panel, p.bridge,
+    bridge_cfg = dict(p.bridge, enabled=p.bridge["enabled"] and not p.bridge.get("flanking_cap", False))
+    tables = incidence_tables(shared.bands_hz, sidewall, shared.flight, shared.finite_panel, bridge_cfg,
                               num["incidence_angles"], num["azimuth_angles"], n_sub,
                               num["bridge_incidence_angles"])
+    tables = apply_flanking_cap(tables, p.bridge, sidewall)
+    window = window_tables = window_tbl = None
+    phi = 0.0
+    if shared.window_fraction is not None:
+        window, window_tables, window_tbl = window_path(shared, not sidewall.bare, n_sub, log)
+        phi = shared.window_fraction[..., None]
 
     shunt_delta, shunt_rows = np.zeros(len(shared.bands_hz)), []
-    if solution["piezo_shunt"]:
+    if solution.get("piezo_shunt", False):
         log(f"  {name}: shunted bay model")
         shunt_delta, shunt_rows = shunt_effect(shared, sidewall)
     shunt_factor = 10 ** (-shunt_delta / 10)
@@ -191,29 +243,52 @@ def evaluate_solution(shared: Shared, name: str, log: Callable[[str], None]) -> 
     # transmitted power per panel and band [W]
     areas = shared.panels.areas_m2[..., None]
     panel_power = {path: np.zeros(shared.panels.areas_m2.shape + (len(shared.bands_hz),)) for path in PATHS}
+    window_power = np.zeros(len(shared.bands_hz))
     for projection in shared.projections:
-        tau = tau_on_panels(tables, projection) * shunt_factor
-        panel_power["engine_broadband"] += incident_power_per_area(shared, projection, shared.engine.broadband_power_w) * tau * areas
-        panel_power["engine_tonal"] += incident_power_per_area(shared, projection, shared.engine.tonal_power_w) * tau * areas
+        tau_wall = tau_on_panels(tables, projection) * shunt_factor
+        tau_window = tau_on_panels(window_tables, projection) if window_tables is not None else 0.0
+        tau = (1 - phi) * tau_wall + phi * tau_window
+        for path, power in (("engine_broadband", shared.engine.broadband_power_w), ("engine_tonal", shared.engine.tonal_power_w)):
+            incident = incident_power_per_area(shared, projection, power) * areas
+            panel_power[path] += incident * tau
+            window_power += (incident * phi * tau_window).sum(axis=(0, 1))
     if p.tbl["enabled"]:
-        panel_power["tbl"] += tbl_main.transmitted_total_w_m2 * shunt_factor * areas
+        tbl_window = window_tbl.transmitted_total_w_m2 if window_tbl is not None else 0.0
+        panel_power["tbl"] += ((1 - phi) * tbl_main.transmitted_total_w_m2 * shunt_factor + phi * tbl_window) * areas
+        window_power += (phi * tbl_window * areas).sum(axis=(0, 1))
 
     cabin_air = shared.flight.cabin
-    reverberant = {k: reverberant_mean_square(v.sum(axis=(0, 1)), shared.room_constant_m2, cabin_air) for k, v in panel_power.items()}
+    absorption = shared.absorption
+    mpp_cfg = solution.get("mpp", {}) or {}
+    if mpp_cfg.get("enabled", False):
+        absorption = absorption_with_mpp(shared.bands_hz, absorption, shared.room, mpp_cfg, cabin_air)
+    room_constant = room_constant_m2(shared.room.surface_m2, absorption)
+    reverberant = {k: reverberant_mean_square(v.sum(axis=(0, 1)), room_constant, cabin_air) for k, v in panel_power.items()}
     direct = {k: direct_mean_square(v, shared.direct.weights_per_m2, cabin_air) for k, v in panel_power.items()}
     controlled = {k: direct_mean_square(v, shared.direct.weights_per_m2, cabin_air, shared.direct.controlled_panel)
                   for k, v in panel_power.items()}
-    head = {k: reverberant[k] + direct[k] for k in PATHS}
+    with_reverberation = p.cabin.get("reverberant_field", True)
+    head = {k: (reverberant[k] if with_reverberation else 0.0) + direct[k] for k in PATHS}
 
     total_power = {k: v.sum(axis=(0, 1)) for k, v in panel_power.items()}
     result = dict(
         label=solution["label"], description=solution["description"],
-        piezo_shunt=solution["piezo_shunt"], active_trim=solution["active_trim"],
+        piezo_shunt=solution.get("piezo_shunt", False), active_trim=solution.get("active_trim", False),
+        headrest_anc=solution.get("headrest_anc", False), bare_shell=sidewall.bare,
+        double_wall=dict(mass_air_mass_hz=sidewall.mass_air_mass_hz, limit_frequency_hz=sidewall.limit_frequency_hz,
+                         inner_leaf_mass_kg_m2=sidewall.inner_leaf_mass_kg_m2),
+        room_absorption=np.asarray(absorption).tolist(),
         layers=[dict(name=layer.name, type=type(layer).__name__) for layer in sidewall.layers],
         surface_mass_kg_m2=sidewall.surface_mass_kg_m2,
         tl_diffuse_db=dict(air=tables.diffuse_tl_db("air").tolist(), bridge=tables.diffuse_tl_db("bridge").tolist(),
                            total=tables.diffuse_tl_db("total").tolist()),
         shunt_delta_tl_db=shunt_delta.tolist(), shunt_patches=shunt_rows,
+        window=(dict(enabled=False) if window is None else dict(
+            enabled=True, glazing_area_m2=float((shared.window_fraction * shared.panels.areas_m2).sum()),
+            layers=[layer.name for layer in window.layers], surface_mass_kg_m2=window.surface_mass_kg_m2,
+            tl_diffuse_db=window_tables.diffuse_tl_db("air").tolist(),
+            power_share=(window_power / np.maximum(sum(v.sum(axis=(0, 1)) for v in panel_power.values()), 1e-30)).tolist())),
+        flanking_cap_db=p.bridge["cap_db"] if p.bridge.get("flanking_cap", False) and not sidewall.bare else None,
         tbl_coupling_penalty_db={m: r.coupling_penalty_db.tolist() for m, r in tbl_results.items()},
         transmitted_power_level_db={k: metrics.power_level_db(np.maximum(v, 1e-30)).tolist() for k, v in total_power.items()},
         room=level_summary(shared.bands_hz, reverberant),
@@ -249,12 +324,21 @@ def tone_shares(shared: Shared, controlled_orders: list[int]) -> tuple[list[floa
 
 
 def active_trim_geometry(params: Params, flight: FlightCondition, solution_name: str) -> AncGeometry:
-    """Trim-panel plant, error mics and head zone for a solution (its trim panel incl. actuator mass)."""
-    trim_cfg = params.solutions[solution_name]["trim"]
+    """Plant, error mics and head zone for a solution: the actuated trim panel (active_trim) or the
+    headrest loudspeakers (headrest_anc); the trim panel includes its added (actuator / AMM) mass."""
+    solution = params.solutions[solution_name]
+    trim_cfg = solution["trim"]
     trim = given_plate(params.materials["panels"][trim_cfg["panel"]])
-    trim = trim.with_changes(surface_mass_kg_m2=trim.surface_mass_kg_m2 + trim_cfg["added_mass"])
-    return build_geometry(params.active, tuple(params.fuselage["trim_panel_size"]), params.cabin["head_distance_from_trim"],
-                          trim, piezo_constants(params.materials["piezo"][params.piezo["material"]]), flight.cabin)
+    amm = solution.get("amm", {}) or {}
+    amm_mass = amm.get("surface_mass", 0.0) if amm.get("enabled", False) else 0.0
+    trim = trim.with_changes(surface_mass_kg_m2=trim.surface_mass_kg_m2 + trim_cfg["added_mass"] + amm_mass)
+    builder = build_headrest_geometry if solution.get("headrest_anc", False) else build_geometry
+    return builder(params.active, tuple(params.fuselage["trim_panel_size"]), params.cabin["head_distance_from_trim"],
+                   trim, piezo_constants(params.materials["piezo"][params.piezo["material"]]), flight.cabin)
+
+
+def has_anc(solution: dict) -> bool:
+    return bool(solution.get("active_trim", False) or solution.get("headrest_anc", False))
 
 
 def run_active_trim(shared: Shared, solution_name: str, solution_result: dict, log: Callable[[str], None]) -> dict:
@@ -289,6 +373,7 @@ def run_active_trim(shared: Shared, solution_name: str, solution_result: dict, l
                                engine_tonal=head["engine_tonal"] * tonal_factor,
                                tbl=head["tbl"] * broadband_factor)
     return dict(
+        kind="headrest" if p.solutions[solution_name].get("headrest_anc", False) else "active_trim",
         tone_frequencies_hz=frequencies,
         tone_controlled_share_at_head=[float(c / (c + o)) for c, o in zip(tone_controlled, tone_other)],
         tonal=tonal, broadband={k: (v.tolist() if isinstance(v, np.ndarray) else v) for k, v in broadband.items()},
@@ -302,11 +387,14 @@ def run_active_trim(shared: Shared, solution_name: str, solution_result: dict, l
 
 # ------------------------------------------------------------------ shared outputs
 def closed_form_frequencies(shared: Shared) -> dict:
-    """Archive formulas evaluated with the baseline skin and trim."""
+    """Archive formulas: skin and bay frequencies from the untreated skin (first solution), double-wall
+    frequencies from the first solution that has a trim (V1)."""
     p, flight = shared.params, shared.flight
-    baseline = p.solutions[next(iter(p.solutions))]
-    sidewall = build_sidewall("baseline", baseline, p.materials, p.fuselage, flight)
-    solid = p.materials["solids"][baseline["skin"]["material"]]
+    first_wall = next(n for n, s in p.solutions.items() if not s.get("bare_shell", False))
+    sidewall = build_sidewall(first_wall, p.solutions[first_wall], p.materials, p.fuselage, flight)
+    first = next(iter(p.solutions))      # skin-only frequencies from the reference (untreated) skin
+    bare_skin = build_sidewall(first, p.solutions[first], p.materials, p.fuselage, flight).skin
+    solid = p.materials["solids"][p.solutions[first_wall]["skin"]["material"]]
     c_l = cf.longitudinal_wave_speed(solid["youngs_modulus"], solid["density"], solid["poisson_ratio"])
     skin, trim = sidewall.skin, sidewall.trim
     a, b = p.fuselage["frame_pitch"], p.fuselage["stringer_pitch"]
@@ -314,12 +402,14 @@ def closed_form_frequencies(shared: Shared) -> dict:
         longitudinal_wave_speed_m_s=c_l,
         ring_frequency_hz=cf.ring_frequency(c_l, p.fuselage["radius"]),
         coincidence_skin_outside_hz=cf.coincidence_frequency(flight.outside.sound_speed_m_s, skin.surface_mass_kg_m2, skin.bending_stiffness_nm),
+        coincidence_skin_cabin_hz=cf.coincidence_frequency(flight.cabin.sound_speed_m_s, skin.surface_mass_kg_m2, skin.bending_stiffness_nm),
+        closed_form_solution=first_wall,
         coincidence_trim_cabin_hz=cf.coincidence_frequency(flight.cabin.sound_speed_m_s, trim.surface_mass_kg_m2, trim.bending_stiffness_nm),
-        bay_f11_flat_hz=cf.bay_fundamental_frequency(skin.bending_stiffness_nm, skin.surface_mass_kg_m2, a, b),
-        bay_f11_curved_unpressurised_hz=cf.bay_mode_frequency(skin.with_changes(tension_axial_n_m=0.0, tension_circ_n_m=0.0), a, b, 1, 1),
-        bay_f11_cruise_hz=cf.bay_mode_frequency(skin, a, b, 1, 1),
-        mass_air_mass_hz=cf.mass_air_mass_frequency(skin.surface_mass_kg_m2, trim.surface_mass_kg_m2,
-                                                    p.fuselage["sidewall_depth"], flight.cabin.pressure_pa),
+        bay_f11_flat_hz=cf.bay_fundamental_frequency(bare_skin.bending_stiffness_nm, bare_skin.surface_mass_kg_m2, a, b),
+        bay_f11_curved_unpressurised_hz=cf.bay_mode_frequency(bare_skin.with_changes(tension_axial_n_m=0.0, tension_circ_n_m=0.0), a, b, 1, 1),
+        bay_f11_cruise_hz=cf.bay_mode_frequency(bare_skin, a, b, 1, 1),
+        mass_air_mass_hz=sidewall.mass_air_mass_hz,
+        double_wall_limit_hz=sidewall.limit_frequency_hz,
         aerodynamic_coincidence_unpressurised_hz=cf.coincidence_frequency(shared.boundary_layer.convection_velocity_m_s,
                                                                           skin.surface_mass_kg_m2, skin.bending_stiffness_nm),
     )
@@ -369,7 +459,7 @@ def run(params: Params, fast: bool = False, log: Callable[[str], None] = print) 
             baseline_mass = result["surface_mass_kg_m2"]
         result["added_mass_kg_m2"] = result["surface_mass_kg_m2"] - baseline_mass
         result["added_mass_section_kg"] = result["added_mass_kg_m2"] * shared.panels.total_area_m2
-        if params.solutions[name]["active_trim"]:
+        if has_anc(params.solutions[name]):
             result["active_trim_result"] = run_active_trim(shared, name, result, log)
         result.pop("_mean_square")
         results["solutions"][name] = result

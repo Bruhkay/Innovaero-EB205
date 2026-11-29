@@ -11,16 +11,18 @@ def test_every_value_has_a_valid_tag(params):
 
 
 def test_solutions_inherit_and_stack(params):
-    v1, v3 = params.solutions["V1_passive"], params.solutions["V3_active"]
+    v1, v3, v31 = params.solutions["V1_passive"], params.solutions["V3_active_trim"], params.solutions["V3_1_anc"]
     assert v3["blanket"] == v1["blanket"]                    # inherited through V2
-    assert v3["piezo_shunt"] and v3["active_trim"]
+    assert v3["amm"]["enabled"] and v3["mpp"]["enabled"] and v3["active_trim"]
+    assert v31["amm"]["enabled"] and v31["headrest_anc"] and not v31["active_trim"]
+    assert params.solutions["V0_bare"]["bare_shell"]
     assert "extends" not in v3
 
 
 def test_assumption_register_lists_asm_values(params):
     asm_paths = {r.path for r in params.records if r.source == "ASM"}
     assert "engine.n1_speed" in asm_paths
-    assert "solutions.V1_passive.septum.surface_mass" in asm_paths
+    assert "solutions.V1_passive.skin.added_loss_factor" in asm_paths
 
 
 def test_room_geometry_full_circle_when_floor_at_bottom():

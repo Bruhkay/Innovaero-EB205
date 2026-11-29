@@ -47,19 +47,35 @@ def spectra_csv_text(results: dict) -> str:
     return buffer.getvalue()
 
 
+def _window_share(solution: dict) -> float:
+    """Share of the transmitted power that comes through the windows (all bands, energy sum)."""
+    window = solution.get("window") or {}
+    if not window.get("enabled"):
+        return float("nan")
+    power = {k: 10 ** (np.asarray(v) / 10) for k, v in solution["transmitted_power_level_db"].items()}
+    all_power = sum(power.values())
+    return float(np.sum(np.asarray(window["power_share"]) * all_power) / np.sum(all_power))
+
+
 def summary_rows(results: dict) -> list[dict]:
     """Single-number results per solution (head position, plus ANC where present)."""
     rows = []
     for name, solution in results["solutions"].items():
         row = dict(solution=name, label=solution["label"],
-                   head_sil_db=solution["head"]["sil_db"], head_dba=solution["head"]["dba"],
+                   head_sil_db=solution["head"]["sil_db"], head_sil3_db=solution["head"].get("sil3_db", float("nan")),
+                   head_dba=solution["head"]["dba"],
+                   head_window_share=_window_share(solution),
+                   head_sone=solution["head"].get("loudness_sone", float("nan")),
+                   head_nc=solution["head"].get("nc"), head_nc_band_hz=solution["head"].get("nc_band_hz"),
+                   head_rc=solution["head"].get("rc"), head_rc_tag=solution["head"].get("rc_tag"),
                    room_sil_db=solution["room"]["sil_db"], room_dba=solution["room"]["dba"],
                    added_mass_kg_m2=solution["added_mass_kg_m2"], added_mass_section_kg=solution["added_mass_section_kg"])
         if "active_trim_result" in solution:
             tonal = solution["active_trim_result"]["head_with_anc"]
             both = solution["active_trim_result"]["head_with_anc_and_broadband"]
             row.update(head_sil_with_anc_db=tonal["sil_db"], head_dba_with_anc=tonal["dba"],
-                       head_sil_with_anc_broadband_db=both["sil_db"], head_dba_with_anc_broadband=both["dba"])
+                       head_sil_with_anc_broadband_db=both["sil_db"], head_dba_with_anc_broadband=both["dba"],
+                       head_sone_with_anc_broadband=both.get("loudness_sone"), head_nc_with_anc_broadband=both.get("nc"))
         rows.append(row)
     return rows
 

@@ -19,6 +19,7 @@ from ..atmosphere import Air
 from ..materials import PiezoConstants, Plate
 from ..metrics import band_edges_hz
 from .fxlms import run_broadband_fxlms, run_tonal_fxlms
+from .headrest import HeadrestPlant
 from .plant import TrimPanelPlant, impulse_responses
 from .primary_field import diffuse_noise, diffuse_tone, random_directions
 
@@ -60,6 +61,16 @@ def build_geometry(active_cfg: dict, panel_size_m: tuple[float, float], head_dis
                      for dy in np.linspace(-half[1], half[1], ny)
                      for dz in np.linspace(-half[2], half[2], nz)])
     return AncGeometry(plant=plant, head_m=head, mics_m=mics, zone_m=zone)
+
+
+def build_headrest_geometry(active_cfg: dict, panel_size_m: tuple[float, float], head_distance_m: float, trim: Plate,
+                            piezo: PiezoConstants, cabin_air: Air) -> AncGeometry:
+    """Same mics and zone as the active trim panel, but the control sources are headrest loudspeakers."""
+    trim_geometry = build_geometry(active_cfg, panel_size_m, head_distance_m, trim, piezo, cabin_air)
+    speakers = trim_geometry.head_m + np.asarray(active_cfg["headrest_speaker_offsets"], float)
+    plant = HeadrestPlant(trim_geometry.plant, speakers, active_cfg["headrest_speaker_gain"],
+                          active_cfg["headrest_speaker_resonance"])
+    return AncGeometry(plant=plant, head_m=trim_geometry.head_m, mics_m=trim_geometry.mics_m, zone_m=trim_geometry.zone_m)
 
 
 def _lock_in_power(signals: np.ndarray, frequency_hz: float, sample_rate_hz: float, first_sample: int) -> np.ndarray:

@@ -100,7 +100,8 @@ def listening_cases(results: dict) -> list[tuple[str, str, dict]]:
     for name, solution in results["solutions"].items():
         cases.append((name, solution["label"], solution["head"]))
         if "active_trim_result" in solution:
-            cases.append((f"{name}_anc", f"{solution['label']}, ANC on", solution["active_trim_result"]["head_with_anc"]))
+            cases.append((f"{name}_anc", f"{solution['label']}, control on",
+                          solution["active_trim_result"]["head_with_anc_and_broadband"]))
     return cases
 
 

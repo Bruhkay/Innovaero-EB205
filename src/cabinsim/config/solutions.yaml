@@ -1,55 +1,104 @@
-# Noise-control solutions. Each one may `extends:` another and only list what changes,
-# so treatments stack on top of each other (V0 -> V1 -> V2 -> V3).
+# Noise-control solutions (the team's definitions, report Table 8):
+#   V0   = bare CFRP fuselage tube (reference)
+#   V1   = V0 + constrained-layer damping + insulation blanket + interior trim (with septum)
+#   V2   = V1 + acoustic metamaterial (AMM) + micro-perforated panel (MPP)
+#   V3   = V2 with the passive trim replaced by an ACTIVE trim panel (PZT actuators + FxLMS)
+#   V3_1 = V2 + ANC (headrest loudspeakers + error microphones, FxLMS)
+# Each one may `extends:` another and only list what changes.
 # Rename a solution by changing its key and `label`; add V4 by copying a block.
 #
 # Sidewall stack from outside to inside:
-#   skin (+ optional damping layer) | blanket | (optional septum) | air gap | trim panel
+#   skin (+ optional damping layer) | blanket | (optional septum) | air gap | (optional AMM) | trim panel
 # The air gap is whatever is left of fuselage.sidewall_depth after the blanket.
+# `bare_shell: true` keeps only the skin (no blanket, trim, bridge path).
 
-V0_baseline:
-  label: "V0 baseline"
-  description: "CFRP skin + 75 mm Microlite AA 0.42 pcf blanket + air gap + honeycomb trim"
+V0_bare:
+  label: "V0 bare CFRP shell"
+  description: "Reference: 4 mm CFRP skin only, nothing behind it (report V0)"
+  bare_shell: true
   skin:
     material: CFRP_QI
-    thickness: {value: 0.004, unit: m, source: ASM, note: "Gives f11 = 335 Hz with the archive formula"}
+    thickness: {value: 0.004, unit: m, source: DOC, note: "Report AS-6: CFRP skin 4 mm; with E = 60 GPa gives f11 = 335 Hz"}
     added_mass: {value: 0.0, unit: kg/m^2, source: ASM, note: "No damping treatment"}
     added_loss_factor: {value: 0.0, unit: "-", source: ASM, note: "No damping treatment"}
   blanket:
     material: Microlite_AA_0.42pcf
-    thickness: {value: 0.075, unit: m, source: ASM, note: "Typical 3 in blanket"}
+    thickness: {value: 0.0, unit: m, source: ASM, note: "Not used for a bare shell (kept so the block has every key)"}
   septum:
     enabled: false
     surface_mass: {value: 0.0, unit: kg/m^2, source: ASM, note: "No septum"}
   trim:
     panel: honeycomb_trim
-    added_mass: {value: 0.0, unit: kg/m^2, source: ASM, note: "Bare trim panel"}
+    added_mass: {value: 0.0, unit: kg/m^2, source: ASM, note: "Not used for a bare shell"}
+  amm:
+    enabled: false
+  mpp:
+    enabled: false
   piezo_shunt: false
   active_trim: false
+  headrest_anc: false
 
 V1_passive:
-  extends: V0_baseline
-  label: "V1 passive"
-  description: "V0 + constrained-layer damping on skin, denser/thicker blanket, 1 kg/m^2 septum"
+  label: "V1 CLD + insulation + trim"
+  description: "V0 + constrained-layer damping (25 % coverage) + 2 x 25.4 mm fibreglass blanket + trim panel with bonded 1 kg/m^2 septum"
+  bare_shell: false
   skin:
-    added_mass: {value: 0.5, unit: kg/m^2, source: ASM, note: "Constrained-layer damping tape (viscoelastic + aluminium foil)"}
-    added_loss_factor: {value: 0.04, unit: "-", source: ASM, note: "CLD typically raises skin loss factor to 0.03-0.10"}
+    material: CFRP_QI
+    thickness: {value: 0.004, unit: m, source: DOC, note: "Same skin as V0"}
+    added_mass: {value: 0.40, unit: kg/m^2, source: DOC, note: "Report Table 8: CLD 0.40 kg/m^2 at 25 % coverage. Only used when cld.enabled is false"}
+    added_loss_factor: {value: 0.04, unit: "-", source: ASM, note: "Lumped fallback, only used when cld.enabled is false"}
+    cld:
+      enabled: true
+      viscoelastic: VEM_low_temp
+      viscoelastic_thickness: {value: 0.0009, unit: m, source: ASM, note: "VEM core; with the foil gives 1.6 kg/m^2 treated, 0.40 kg/m^2 at 25 % (report Table 8)"}
+      constraining_material: Al2024
+      constraining_thickness: {value: 0.00025, unit: m, source: ASM, note: "Aluminium constraining foil"}
+      coverage: {value: 0.25, unit: "-", source: DOC, note: "Report Table 8: 25 % of the skin area treated"}
   blanket:
-    material: Microlite_AA_0.60pcf
-    thickness: {value: 0.100, unit: m, source: ASM, note: "Thicker blanket, leaves 25 mm air gap"}
+    material: Microlite_AA_0.42pcf
+    thickness: {value: 0.0508, unit: m, source: DOC, note: "Report Table 8: Microlite AA 0.42 pcf, 2 x 25.4 mm = 0.34 kg/m^2"}
   septum:
     enabled: true
-    surface_mass: {value: 1.0, unit: kg/m^2, source: ASM, note: "Limp mass-loaded vinyl inside the cavity"}
-
-V2_shunt:
-  extends: V1_passive
-  label: "V2 + piezo shunt"
-  description: "V1 + RL-shunted PZT patches on every skin bay"
-  piezo_shunt: true
-
-V3_active:
-  extends: V2_shunt
-  label: "V3 + active trim"
-  description: "V2 + active trim panel (PZT actuators + FxLMS, error microphones at head height)"
+    surface_mass: {value: 1.0, unit: kg/m^2, source: DOC, note: "Report Table 6/8: limp mass-loaded barrier bonded to the trim (trim + septum = 2.0 kg/m^2)"}
   trim:
-    added_mass: {value: 0.15, unit: kg/m^2, source: ASM, note: "Actuators and wiring spread over the trim panel"}
+    panel: honeycomb_trim
+    added_mass: {value: 0.0, unit: kg/m^2, source: ASM, note: "Bare honeycomb trim panel"}
+  amm:
+    enabled: false
+  mpp:
+    enabled: false
+  piezo_shunt: false
+  active_trim: false
+  headrest_anc: false
+
+V2_amm_mpp:
+  extends: V1_passive
+  label: "V2 + AMM + MPP"
+  description: "V1 + membrane acoustic metamaterial (locally resonant mass on the trim, tuned to the mass-air-mass resonance) + micro-perforated trim face"
+  amm:
+    enabled: true
+    surface_mass: {value: 1.0, unit: kg/m^2, source: DOC, note: "Report Table 8: membrane AMM + MPP layer 1.00 kg/m^2"}
+    resonant_fraction: {value: 0.6, unit: "-", source: ASM, note: "Share of the AMM mass that moves on the membranes (rest is frame and membrane)"}
+    tuning_frequency: {value: auto, unit: Hz, source: DOC, note: "'auto' = the mass-air-mass frequency f0 of this wall (report: tuned to f0); or a number in Hz"}
+    loss_factor: {value: 0.15, unit: "-", source: ASM, note: "Membrane damping; typical 0.05-0.3 for AMM cells"}
+  mpp:
+    enabled: true
+    hole_diameter: {value: 0.0005, unit: m, source: ASM, note: "Micro-perforation diameter (Maa: 0.1-1 mm)"}
+    plate_thickness: {value: 0.0005, unit: m, source: ASM, note: "Perforated face sheet thickness"}
+    porosity: {value: 0.01, unit: "-", source: ASM, note: "Open area ratio"}
+    cavity_depth: {value: 0.010, unit: m, source: ASM, note: "Honeycomb cell depth behind the perforated face"}
+    coverage: {value: 1.0, unit: "-", source: ASM, note: "Share of the sidewall trim area that is perforated"}
+
+V3_active_trim:
+  extends: V2_amm_mpp
+  label: "V3 active trim"
+  description: "V2 with the passive trim replaced by an active trim panel (PZT actuators + FxLMS, error microphones at head height)"
+  trim:
+    added_mass: {value: 0.30, unit: kg/m^2, source: DOC, note: "Report Table 8: active trim actuators and electronics"}
   active_trim: true
+
+V3_1_anc:
+  extends: V2_amm_mpp
+  label: "V3.1 V2 + ANC"
+  description: "V2 + headrest active noise control (loudspeakers + error microphones at the head, FxLMS)"
+  headrest_anc: true

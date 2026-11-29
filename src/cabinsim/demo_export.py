@@ -69,11 +69,14 @@ def heatmap_data(params: Params, flight: FlightCondition) -> dict:
 
 def bay_data(params: Params, flight: FlightCondition) -> dict | None:
     """Modal velocities of one skin bay, patches short-circuited vs shunted, over a frequency sweep."""
-    name = next((n for n, s in params.solutions.items() if s["piezo_shunt"]), None)
-    if name is None:
-        return None
-    sidewall = build_sidewall(name, params.solutions[name], params.materials, params.fuselage, flight,
-                              piezo_mass_per_area(params))
+    name = next((n for n, s in params.solutions.items() if s.get("piezo_shunt", False)), None)
+    solution = params.solutions[name] if name else None
+    if solution is None:       # no variant uses the shunt: show it on the first treated wall as a concept
+        name = next((n for n, s in params.solutions.items() if not s.get("bare_shell", False)), None)
+        if name is None:
+            return None
+        solution = dict(params.solutions[name], piezo_shunt=True)
+    sidewall = build_sidewall(name, solution, params.materials, params.fuselage, flight, piezo_mass_per_area(params))
     bay = shunted_bay(params, flight, sidewall)
     f_low, f_high, count = params.visuals["bay_frequency_range"]
     targets = [bay.short_circuit_omega[i] / (2 * np.pi) for i in bay.target_index]
@@ -89,7 +92,7 @@ def bay_data(params: Params, flight: FlightCondition) -> dict | None:
             fields[kind].append(np.round(np.concatenate([velocity.real, velocity.imag]), 9).tolist())
             power[kind] = np.sum(np.abs(velocity) ** 2)            # mean-square velocity is proportional to this
         ratio_db.append(float(10 * np.log10(power["short"] / power[shunt])))
-    return dict(solution=name, label=params.solutions[name]["label"], a=bay.a, b=bay.b,
+    return dict(solution=name, label=f"{params.solutions[name]['label']} + piezo shunt (concept)", a=bay.a, b=bay.b,
                 incidence_deg=list(params.visuals["bay_incidence"]),
                 modes=[list(m) for m in bay.modes], frequencies_hz=frequencies.tolist(), shunt=shunt,
                 fields=fields, velocity_reduction_db=ratio_db, patches=params.piezo["patches"], summary=bay.summary())

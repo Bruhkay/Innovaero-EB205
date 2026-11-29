@@ -10,20 +10,25 @@ The cabin-side radiation uses a finite trim panel ("spatial windowing") unless `
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
 import numpy as np
 
-from ..atmosphere import FlightCondition
+from ..atmosphere import FlightCondition, air_state, isa_temperature_pressure
 from ..tbl import BoundaryLayer
 from .bridge import bridge_velocity_transfer, point_bridge_tl_db
 from .closed_form import coincidence_frequency
 from .radiation import windowed_radiation_efficiency
 from .stack import Sidewall
-from .tmm import PlateLayer, incident_transmission, stack_response
+from .tmm import PlateLayer, ResonatorLayer, incident_transmission, stack_response
 
 MIN_TAU = 1e-15        # floor before taking logs (150 dB), numerical guard
+
+
+def sea_level_air():
+    """ISA sea-level air, the medium Sharp's bridge formula was derived for."""
+    return air_state(*isa_temperature_pressure(0.0))
 
 
 @dataclass(frozen=True)
@@ -133,21 +138,35 @@ def incidence_tables(bands_hz: np.ndarray, sidewall: Sidewall, flight: FlightCon
 
     The bridge calibration needs the diffuse-field skin velocity, which has a narrow coincidence
     peak at high frequency; it is averaged on a separate, dense grid of `n_bridge_incidence` angles.
+
+    Sharp's TL_B is an empirical result for a wall with sea-level air on BOTH sides. It is therefore
+    converted into T_b (bridge power per skin mean-square velocity, a property of the frames, mounts
+    and trim) with the skin velocity of the same wall in sea-level air, and the trim's radiation is
+    scaled to the cabin air (point-driven panel below coincidence: W ~ rho/c). Using the cruise skin
+    velocity here instead (as before 2026-11-26) cancels the low outside impedance and over-predicts
+    the bridge path by about 5 dB.
     """
     incidence = np.deg2rad(np.linspace(0.0, 89.0, n_incidence))
     azimuth = np.deg2rad(np.linspace(0.0, 90.0, n_azimuth))
     tau_air, skin_velocity = _band_tables(bands_hz, sidewall, flight, panel, incidence, azimuth, n_subbands)
 
     bridge_transfer = np.zeros(len(bands_hz))
-    if bridge_cfg["enabled"]:
-        outside = flight.outside
-        skin_coincidence = coincidence_frequency(outside.sound_speed_m_s, sidewall.skin.surface_mass_kg_m2,
+    if bridge_cfg["enabled"] and not sidewall.bare:
+        sea = sea_level_air()
+        skin_coincidence = coincidence_frequency(sea.sound_speed_m_s, sidewall.skin.surface_mass_kg_m2,
                                                  sidewall.skin.bending_stiffness_nm)
-        tl_bridge = point_bridge_tl_db(bands_hz, sidewall.skin.surface_mass_kg_m2, sidewall.trim.surface_mass_kg_m2,
+        # the AMM is bonded to the trim, so it moves with the panel the bridges drive
+        trim_mass = sidewall.trim.surface_mass_kg_m2 + sum(layer.surface_mass_kg_m2 for layer in sidewall.layers
+                                                            if isinstance(layer, ResonatorLayer))
+        tl_bridge = point_bridge_tl_db(bands_hz, sidewall.skin.surface_mass_kg_m2, trim_mass,
                                        skin_coincidence, bridge_cfg["point_spacing"], bridge_cfg["isolator_gain"])
         dense = np.deg2rad(np.linspace(0.0, 89.0, n_bridge_incidence))
-        _, dense_velocity = _band_tables(bands_hz, sidewall, flight, panel, dense, azimuth, n_subbands)
-        bridge_transfer = bridge_velocity_transfer(10 ** (-tl_bridge / 10), diffuse_average(dense_velocity, dense))
+        sea_flight = replace(flight, outside=sea, cabin=sea)
+        _, dense_velocity = _band_tables(bands_hz, sidewall, sea_flight, panel, dense, azimuth, n_subbands)
+        radiation_scale = ((flight.cabin.density_kg_m3 / flight.cabin.sound_speed_m_s)
+                           / (sea.density_kg_m3 / sea.sound_speed_m_s))
+        bridge_transfer = radiation_scale * bridge_velocity_transfer(10 ** (-tl_bridge / 10),
+                                                                     diffuse_average(dense_velocity, dense))
     return TransmissionTables(bands_hz=np.asarray(bands_hz, float), incidence_rad=incidence, azimuth_rad=azimuth,
                               tau_air=tau_air, skin_velocity=skin_velocity, bridge_transfer=bridge_transfer)
 

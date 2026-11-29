@@ -72,7 +72,7 @@ def fuselage_controls(p: Params, tags: dict) -> None:
 
 
 def tbl_and_bridge_controls(p: Params, tags: dict) -> None:
-    with st.expander("Boundary layer and bridge path"):
+    with st.expander("Boundary layer, bridge and windows"):
         p.tbl["enabled"] = st.checkbox("Include TBL path", value=p.tbl["enabled"], help=tags.get("tbl.enabled", ""))
         number(p.tbl, "wall_shear_stress", "Wall shear stress (Pa)", "tbl.wall_shear_stress", tags, step=0.5)
         number(p.tbl, "boundary_layer_thickness", "Boundary layer thickness (m)", "tbl.boundary_layer_thickness", tags, step=0.01)
@@ -83,6 +83,14 @@ def tbl_and_bridge_controls(p: Params, tags: dict) -> None:
         p.bridge["enabled"] = st.checkbox("Include bridge path", value=p.bridge["enabled"], help=tags.get("bridge.enabled", ""))
         number(p.bridge, "isolator_gain", "Trim isolator gain (dB)", "bridge.isolator_gain", tags, step=1.0)
         number(p.bridge, "point_spacing", "Attachment spacing (m)", "bridge.point_spacing", tags, step=0.02)
+        p.bridge["flanking_cap"] = st.checkbox("Use the report's flat flanking limit instead (AS-8)",
+                                               value=p.bridge.get("flanking_cap", False), help=tags.get("bridge.flanking_cap", ""))
+        number(p.bridge, "cap_db", "Flanking limit (dB)", "bridge.cap_db", tags, step=1.0)
+        window = p.fuselage["window"]
+        window["enabled"] = st.checkbox("Include the window path", value=window["enabled"],
+                                        help=tags.get("fuselage.window.enabled", ""))
+        number(window, "centre_above_floor", "Window centre above floor (m)", "fuselage.window.centre_above_floor",
+               tags, step=0.05)
 
 
 def piezo_controls(p: Params, tags: dict) -> None:
@@ -106,26 +114,6 @@ def active_controls(p: Params, tags: dict) -> None:
         number(p.active, "duration", "Simulated time (s)", "active.duration", tags, step=1.0, min_value=3.0)
 
 
-def materials_editor(p: Params) -> None:
-    """Editable tables of solids, blankets and panels; new rows become new materials."""
-    with st.expander("Material database"):
-        st.caption("Edit values or add rows. New materials can then be chosen in the solutions.")
-        solids = pd.DataFrame([dict(name=name, E_GPa=m["youngs_modulus"] / 1e9, density=m["density"],
-                                    poisson=m["poisson_ratio"], loss_factor=m["loss_factor"])
-                               for name, m in p.materials["solids"].items()])
-        edited = st.data_editor(solids, num_rows="dynamic", key="ed:solids", hide_index=True)
-        if not edited.equals(solids):
-            p.materials["solids"] = {row["name"]: dict(youngs_modulus=row["E_GPa"] * 1e9, density=row["density"],
-                                                       poisson_ratio=row["poisson"], loss_factor=row["loss_factor"])
-                                     for row in edited.dropna().to_dict("records") if row["name"]}
-        porous = pd.DataFrame([dict(name=name, flow_resistivity=m["flow_resistivity"], density=m["density"])
-                               for name, m in p.materials["porous"].items()])
-        edited = st.data_editor(porous, num_rows="dynamic", key="ed:porous", hide_index=True)
-        if not edited.equals(porous):
-            p.materials["porous"] = {row["name"]: dict(flow_resistivity=row["flow_resistivity"], density=row["density"])
-                                     for row in edited.dropna().to_dict("records") if row["name"]}
-
-
 def _solution_names(p: Params) -> list[str]:
     """Defaults plus solutions added in this session, in a stable order (drives the colours)."""
     added = st.session_state.setdefault("added_solutions", {})
@@ -140,22 +128,16 @@ def solutions_editor(p: Params) -> list[str]:
     names = _solution_names(p)
     solids, porous = list(p.materials["solids"]), list(p.materials["porous"])
 
-    st.subheader("Solutions")
-    disabled = []
     for name in names:
         solution = p.solutions[name]
         with st.expander(solution["label"]):
-            enabled = st.checkbox("Include in run", value=True, key=f"sol:{name}:enabled")
             solution["label"] = st.text_input("Label", value=solution["label"], key=f"sol:{name}:label")
             skin = solution["skin"]
             skin["material"] = st.selectbox("Skin material", solids, index=_index(solids, skin["material"]), key=f"sol:{name}:skin")
             shown = skin["thickness"] * 1e3
             value = st.number_input("Skin thickness (mm)", value=shown, step=0.25, key=f"sol:{name}:t")
             skin["thickness"] = unscaled(skin["thickness"], shown, value, 1e3)
-            skin["added_mass"] = st.number_input("Damping layer mass (kg/m²)", value=float(skin["added_mass"]), step=0.1,
-                                                 key=f"sol:{name}:cld_m")
-            skin["added_loss_factor"] = st.number_input("Damping layer added loss factor", value=float(skin["added_loss_factor"]),
-                                                        step=0.01, key=f"sol:{name}:cld_eta")
+            _cld_inputs(p, name, skin, solids)
             blanket = solution["blanket"]
             blanket["material"] = st.selectbox("Blanket", porous, index=_index(porous, blanket["material"]), key=f"sol:{name}:bl")
             shown = blanket["thickness"] * 1e3
@@ -167,10 +149,31 @@ def solutions_editor(p: Params) -> list[str]:
                                                      key=f"sol:{name}:sep_m")
             solution["trim"]["added_mass"] = st.number_input("Trim added mass (kg/m²)", value=float(solution["trim"]["added_mass"]),
                                                              step=0.05, key=f"sol:{name}:trim_m")
-            solution["piezo_shunt"] = st.checkbox("Shunted piezo patches", value=solution["piezo_shunt"], key=f"sol:{name}:pz")
-            solution["active_trim"] = st.checkbox("Active trim panel", value=solution["active_trim"], key=f"sol:{name}:anc")
-            if not enabled:
-                disabled.append(name)
+            solution["bare_shell"] = st.checkbox("Bare shell (skin only)", value=solution.get("bare_shell", False),
+                                                 key=f"sol:{name}:bare")
+            amm = solution.setdefault("amm", {"enabled": False})
+            amm["enabled"] = st.checkbox("Acoustic metamaterial (AMM) on the trim", value=amm.get("enabled", False),
+                                         key=f"sol:{name}:amm")
+            if amm["enabled"]:
+                amm.setdefault("surface_mass", 1.0)
+                amm.setdefault("resonant_fraction", 0.6)
+                amm.setdefault("tuning_frequency", "auto")
+                amm.setdefault("loss_factor", 0.15)
+                amm["surface_mass"] = st.number_input("AMM mass (kg/m²)", value=float(amm["surface_mass"]), step=0.1,
+                                                      key=f"sol:{name}:amm_m")
+            mpp = solution.setdefault("mpp", {"enabled": False})
+            mpp["enabled"] = st.checkbox("Micro-perforated trim face (MPP)", value=mpp.get("enabled", False),
+                                         key=f"sol:{name}:mpp")
+            if mpp["enabled"]:
+                for key, default in (("hole_diameter", 0.0005), ("plate_thickness", 0.0005), ("porosity", 0.01),
+                                     ("cavity_depth", 0.010), ("coverage", 1.0)):
+                    mpp.setdefault(key, default)
+            solution["piezo_shunt"] = st.checkbox("Shunted piezo patches (optional concept)",
+                                                  value=solution.get("piezo_shunt", False), key=f"sol:{name}:pz")
+            solution["active_trim"] = st.checkbox("Active trim panel", value=solution.get("active_trim", False),
+                                                  key=f"sol:{name}:anc")
+            solution["headrest_anc"] = st.checkbox("Headrest ANC (loudspeakers)", value=solution.get("headrest_anc", False),
+                                                   key=f"sol:{name}:hr")
 
     with st.expander("Add a solution"):
         new_name = st.text_input("Key (letters, digits, _)", value="V4_custom", key="new:name")
@@ -181,9 +184,44 @@ def solutions_editor(p: Params) -> list[str]:
             added[new_name] = block
             st.rerun()
 
-    for name in disabled:
-        del p.solutions[name]
     return names
+
+
+def _cld_inputs(p: Params, name: str, skin: dict, solids: list[str]) -> None:
+    """Skin damping: RKU constrained-layer model, or a lumped mass + loss factor."""
+    cld = skin.setdefault("cld", {"enabled": False})
+    cores = list(p.materials.get("viscoelastic", {}))
+    cld["enabled"] = st.checkbox("Constrained-layer damping, RKU model", value=cld.get("enabled", False) and bool(cores),
+                                 key=f"sol:{name}:cld", disabled=not cores,
+                                 help="Loss factor and mass computed from the layers (Ross-Kerwin-Ungar). "
+                                      "Off: give a lumped mass and loss factor instead.")
+    if cld["enabled"]:
+        cld.setdefault("viscoelastic", cores[0])
+        cld.setdefault("viscoelastic_thickness", 0.0009)
+        cld.setdefault("constraining_material", "Al2024" if "Al2024" in solids else solids[0])
+        cld.setdefault("constraining_thickness", 0.00025)
+        cld.setdefault("coverage", 0.25)
+        cols = st.columns(2)
+        cld["viscoelastic"] = cols[0].selectbox("Damping core", cores, index=_index(cores, cld["viscoelastic"]),
+                                                key=f"sol:{name}:cld_core")
+        shown = cld["viscoelastic_thickness"] * 1e3
+        value = cols[1].number_input("Core thickness (mm)", value=shown, step=0.1, min_value=0.01, key=f"sol:{name}:cld_h2")
+        cld["viscoelastic_thickness"] = unscaled(cld["viscoelastic_thickness"], shown, value, 1e3)
+        cld["constraining_material"] = cols[0].selectbox("Constraining foil", solids,
+                                                         index=_index(solids, cld["constraining_material"]),
+                                                         key=f"sol:{name}:cld_foil")
+        shown = cld["constraining_thickness"] * 1e3
+        value = cols[1].number_input("Foil thickness (mm)", value=shown, step=0.05, min_value=0.01, key=f"sol:{name}:cld_h3")
+        cld["constraining_thickness"] = unscaled(cld["constraining_thickness"], shown, value, 1e3)
+        shown = cld["coverage"] * 100
+        value = st.slider("Coverage of the skin (%)", 0.0, 100.0, float(shown), 5.0, key=f"sol:{name}:cld_cov")
+        cld["coverage"] = unscaled(cld["coverage"], shown, value, 100)
+    else:
+        cols = st.columns(2)
+        skin["added_mass"] = cols[0].number_input("Damping layer mass (kg/m²)", value=float(skin["added_mass"]), step=0.1,
+                                                  key=f"sol:{name}:cld_m")
+        skin["added_loss_factor"] = cols[1].number_input("Added loss factor", value=float(skin["added_loss_factor"]),
+                                                         step=0.01, key=f"sol:{name}:cld_eta")
 
 
 def _index(options: list[str], value: str) -> int:

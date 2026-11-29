@@ -38,7 +38,31 @@ class PorousLayer:
     name: str = "blanket"
 
 
-Layer = PlateLayer | AirLayer | PorousLayer
+@dataclass(frozen=True)
+class ResonatorLayer:
+    """Locally resonant mass layer (membrane acoustic metamaterial) bonded to a panel.   [LIT]
+
+    A static mass m_s plus spring-mass resonators of mass m_r per area tuned to f_r with loss eta.
+    Effective dynamic mass per area (Yang et al. 2008; Fahy & Gardonio 2007 for the tuned absorber):
+        m_eff(w) = m_s + m_r w_r^2 (1 + j eta) / (w_r^2 (1 + j eta) - w^2)
+    Thin, so it acts like a limp plate with impedance Z = j w m_eff(w).
+    """
+    static_mass_kg_m2: float
+    resonant_mass_kg_m2: float
+    resonance_hz: float
+    loss_factor: float
+    name: str = "AMM"
+
+    def impedance(self, omega: float) -> complex:
+        wr2 = (2 * np.pi * self.resonance_hz) ** 2 * (1 + 1j * self.loss_factor)
+        return 1j * omega * (self.static_mass_kg_m2 + self.resonant_mass_kg_m2 * wr2 / (wr2 - omega**2))
+
+    @property
+    def surface_mass_kg_m2(self) -> float:
+        return self.static_mass_kg_m2 + self.resonant_mass_kg_m2
+
+
+Layer = PlateLayer | AirLayer | PorousLayer | ResonatorLayer
 
 
 def normal_wavenumber(wavenumber: complex | float, trace_wavenumber: np.ndarray) -> np.ndarray:
@@ -60,18 +84,19 @@ def fluid_impedance(omega: float, density: complex | float, sound_speed: complex
 def plate_impedance(omega: float, trace_wavenumber: np.ndarray, azimuth_rad: np.ndarray | float, plate: Plate) -> np.ndarray:
     """Wave impedance of a thin plate, Z_p = p / v   [LIT] Koval (1976), Fahy & Gardonio (2007)
 
-    Z_p = j w m'' - (j / w) [ D (1 + j eta) kt^4 + N_x kx^2 + N_y ky^2 + (E t / R^2)(1 + j eta) cos^4(psi) ]
+    Z_p = j w m'' - (j / w) [ D(w) (1 + j eta(w)) kt^4 + N_x kx^2 + N_y ky^2 + (E t / R^2)(1 + j eta) cos^4(psi) ]
     kx = kt cos(psi) along the axis, ky = kt sin(psi) around the fuselage.
     The cos^4(psi) term is the Donnell curvature stiffness (kx/kt)^4; it keeps its value at kt -> 0,
     which is the breathing (ring) mode of the shell. Flat plate: R = inf, N = 0.
     """
     kt = np.asarray(trace_wavenumber, float)
     cos_psi = np.cos(azimuth_rad)
-    damping = 1 + 1j * plate.loss_factor
-    stiffness = (plate.bending_stiffness_nm * damping * kt**4
+    bending = plate.bending_stiffness_at(omega) * (1 + 1j * plate.bending_loss_at(omega))
+    stiffness = (bending * kt**4
                  + plate.tension_axial_n_m * (kt * cos_psi) ** 2
                  + plate.tension_circ_n_m * (kt * np.sin(azimuth_rad)) ** 2
-                 + plate.membrane_stiffness_n_m / plate.curvature_radius_m**2 * damping * cos_psi**4)
+                 + plate.membrane_stiffness_n_m / plate.curvature_radius_m**2
+                 * (1 + 1j * plate.membrane_loss_at(omega)) * cos_psi**4)
     return 1j * omega * plate.surface_mass_kg_m2 - 1j * stiffness / omega
 
 
@@ -89,6 +114,10 @@ def layer_matrix(layer: Layer, omega: float, kt: np.ndarray, azimuth_rad, cabin_
         z_plate = plate_impedance(omega, kt, azimuth_rad, layer.plate)
         one = np.ones_like(z_plate)
         return one, z_plate, 0 * one, one
+    if isinstance(layer, ResonatorLayer):
+        z_layer = layer.impedance(omega) * np.ones(np.broadcast(np.asarray(kt), np.asarray(azimuth_rad)).shape, complex)
+        one = np.ones_like(z_layer)
+        return one, z_layer, 0 * one, one
     if isinstance(layer, AirLayer):
         return _fluid_layer_matrix(omega, cabin_air.density_kg_m3, cabin_air.sound_speed_m_s, layer.thickness_m, kt)
     if isinstance(layer, PorousLayer):

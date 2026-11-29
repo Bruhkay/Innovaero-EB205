@@ -24,10 +24,13 @@ def test_pipeline_runs_end_to_end(params, tmp_path):
     for solution in results["solutions"].values():
         assert np.isfinite(solution["head"]["sil_db"]) and np.isfinite(solution["room"]["dba"])
         assert solution["head"]["sil_db"] >= solution["room"]["sil_db"]          # direct field only adds
-    baseline, passive = results["solutions"]["V0_baseline"], results["solutions"]["V1_passive"]
+    baseline, passive = results["solutions"]["V0_bare"], results["solutions"]["V1_passive"]
     assert passive["added_mass_kg_m2"] > 0
     assert passive["head"]["dba"] < baseline["head"]["dba"]
-    assert "active_trim_result" in results["solutions"]["V3_active"]
+    assert results["solutions"]["V3_active_trim"]["active_trim_result"]["kind"] == "active_trim"
+    assert results["solutions"]["V3_1_anc"]["active_trim_result"]["kind"] == "headrest"
+    for key in ("nc", "rc", "rc_tag", "loudness_sone"):
+        assert key in passive["head"]
 
     write_json(results, tmp_path / "results.json")
     write_spectra_csv(results, tmp_path / "spectra.csv")

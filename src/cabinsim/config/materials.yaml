@@ -5,9 +5,14 @@
 solids:
   CFRP_QI:
     youngs_modulus: {value: 60.0e+9, unit: Pa, source: ASM, note: "Quasi-isotropic carbon/epoxy laminate; 45-60 GPa is the usual range. 60 GPa with t = 4 mm reproduces f11 = 335 Hz from the archive", verify: "Are the CFRP laminate values really the ones in the report?"}
-    density: {value: 1550.0, unit: kg/m^3, source: LIT, note: "Carbon/epoxy, ~60 % fibre volume"}
+    density: {value: 1570.0, unit: kg/m^3, source: DOC, note: "Report AS-6: 1 570 kg/m^3 (m'' = 6.28 kg/m^2 at 4 mm)"}
     poisson_ratio: {value: 0.30, unit: "-", source: LIT, note: "Quasi-isotropic laminate"}
     loss_factor: {value: 0.010, unit: "-", source: LIT, note: "Undamped CFRP skin, typical 0.005-0.015"}
+  PMMA_stretched:
+    youngs_modulus: {value: 3.3e+9, unit: Pa, source: LIT, note: "Stretched acrylic (MIL-PRF-25690) for cabin window panes, 3.1-3.5 GPa"}
+    density: {value: 1190.0, unit: kg/m^3, source: LIT, note: "PMMA"}
+    poisson_ratio: {value: 0.37, unit: "-", source: LIT, note: "PMMA"}
+    loss_factor: {value: 0.04, unit: "-", source: LIT, note: "PMMA at room temperature, 0.03-0.06"}
   Al2024:
     youngs_modulus: {value: 73.1e+9, unit: Pa, source: LIT, note: "Aluminium 2024-T3"}
     density: {value: 2780.0, unit: kg/m^3, source: LIT, note: "Aluminium 2024-T3"}
@@ -17,7 +22,7 @@ solids:
 # Ready-made panels given directly by surface mass and bending stiffness.
 panels:
   honeycomb_trim:
-    surface_mass: {value: 1.5, unit: kg/m^2, source: ASM, note: "Nomex honeycomb sandwich with glass/phenolic faces, ~10 mm"}
+    surface_mass: {value: 1.0, unit: kg/m^2, source: DOC, note: "Report Table 6: Nomex honeycomb trim panel 1.00 kg/m^2 (with the 1.0 kg/m^2 septum: 2.0, AS-7)"}
     bending_stiffness: {value: 400.0, unit: N*m, source: ASM, note: "Sandwich D = E_f t_f h^2 / (2 (1 - nu^2)), order 250-500 N m"}
     loss_factor: {value: 0.02, unit: "-", source: ASM, note: "Honeycomb sandwich"}
     thickness: {value: 0.010, unit: m, source: ASM, note: "Total panel thickness"}
@@ -35,6 +40,23 @@ porous:
   Microlite_AA_0.60pcf:
     flow_resistivity: {value: 20000.0, unit: Pa*s/m^2, source: ASM, note: "Scaled from 0.42 pcf with sigma ~ density^1.53 (Bies-Hansen)"}
     density: {value: 9.6, unit: kg/m^3, source: LIT, note: "0.60 lb/ft^3 = 9.6 kg/m^3"}
+
+# Viscoelastic damping cores for constrained-layer damping (CLD, cabinsim/cld.py, RKU model).
+# Values at the skin's cruise temperature: the damping tape is bonded to the skin, which runs at
+# about -20...0 C in cruise. G(f) = shear_modulus * (f / reference_frequency)^stiffening_exponent.
+viscoelastic:
+  VEM_low_temp:
+    shear_modulus: {value: 2.0e+6, unit: Pa, source: ASM, note: "Storage shear modulus at 1 kHz for a VEM chosen for -20...0 C (low-temperature acrylic grade)", verify: "Take G' from the datasheet at the skin's cruise temperature; a room-temperature VEM is 10-100x stiffer there and damps much less"}
+    loss_factor: {value: 1.0, unit: "-", source: ASM, note: "Material loss factor beta near the transition peak (0.8-1.2 typical)"}
+    density: {value: 1000.0, unit: kg/m^3, source: LIT, note: "Acrylic VEM 950-1100 kg/m^3"}
+    reference_frequency: {value: 1000.0, unit: Hz, source: ASM, note: "Frequency at which shear_modulus is given"}
+    stiffening_exponent: {value: 0.3, unit: "-", source: ASM, note: "Slope of log G' vs log f in the transition region (0.2-0.5)"}
+  VEM_room_temp:
+    shear_modulus: {value: 0.5e+6, unit: Pa, source: ASM, note: "Same kind of VEM at +20 C (ground test condition)"}
+    loss_factor: {value: 1.0, unit: "-", source: ASM, note: "Material loss factor beta"}
+    density: {value: 1000.0, unit: kg/m^3, source: LIT, note: "Acrylic VEM"}
+    reference_frequency: {value: 1000.0, unit: Hz, source: ASM, note: "Frequency at which shear_modulus is given"}
+    stiffening_exponent: {value: 0.3, unit: "-", source: ASM, note: "Slope of log G' vs log f"}
 
 # Piezoceramic for shunt patches and trim actuators (datasheet constants).
 piezo:

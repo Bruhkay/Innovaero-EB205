@@ -43,3 +43,9 @@ sil_target:
   source: DOC
   note: "VIP cabin SIL target range"
   verify: "Is the VIP cabin target really 48-52 dB SIL?"
+
+reverberant_field:
+  value: true
+  unit: "-"
+  source: ASM
+  note: "Add the reverberant field of the cabin to the direct field. false = anechoic (report AS-3, used by --report-scenario)"

@@ -15,6 +15,8 @@ python -m cabinsim.assumptions    # every [ASM] value with its note
 python -m pytest                  # section 3
 ```
 
+> **Note (26 Nov 2026):** the bridge-path calibration was corrected (Sharp's TL_B is now applied with the sea-level skin velocity it was defined for; before, the bridge was about 5 dB too strong), and the variants were redefined to the report (V0 bare tube … V3.1 headrest ANC). Numbers quoted below from earlier runs are from before that change.
+
 ## 1. The calculation chain in one line each
 
 | step | model | main simplification |
@@ -258,7 +260,7 @@ and the pressurisation effect, which drives the shunt tuning), then C2, then C4.
 | Why does the anechoic assumption under-predict? | Without walls that reflect, only the direct sound is left, and absorption has nothing to act on. In our model the reverberant field is the larger part: at the window seat the head is only 2–4 dB above the reverberant room average (2.3 dB(A), 4 dB SIL), so dropping the reverberant part would lose most of the level. |
 | The room is a box but the walls are curved | The cabin model uses the real circular segment above the floor (surface and volume). |
 | Sound cannot reach the floor directly; why include it? | The floor does not radiate in the model; only the sidewall and crown above it do. |
-| V3: ANC or not? | Now defined: V3 = V2 + active trim panel (PZT actuators on the trim panel, error microphones at the head, FxLMS). Seat-headrest loudspeaker ANC is not part of it. |
+| V3: ANC or not? | Now defined as in the report: V3 = V2 with the passive trim replaced by an active trim panel (PZT actuators, error microphones at the head, FxLMS); V3.1 = V2 + headrest loudspeaker ANC. |
 | Is the VIP cabin really 48–52 dB SIL? | Target kept [DOC, to verify]. Model: baseline 56 dB, passive 53 dB at the head, so not met without further measures. |
 | Is the cabin really 78–82 dB(A)? | The baseline model gives 79.5 dB(A) at the head, inside that range (not tuned). |
 | Does a composite aircraft need more treatment than aluminium? | Not computed yet. Swap `CFRP_QI` for `Al2024` in `solutions.yaml` to compare; mind the different coincidence frequency and damping. |

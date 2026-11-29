@@ -136,8 +136,10 @@ def source_spectrum_figure(results: dict) -> Figure:
 
 
 # ------------------------------------------------------------------ sidewall
-CLOSED_FORM_MARKERS = [("mass_air_mass_hz", "f₀"), ("ring_frequency_hz", "f_r"),
-                       ("bay_f11_cruise_hz", "f₁₁ cruise"), ("coincidence_skin_outside_hz", "f_c")]
+# f0 is drawn per solution (it depends on the build-up); f_c is the coincidence that can transmit
+# from outside into the cabin (two media: the cabin sound speed sets it, Fahy & Gardonio eq. 5.31)
+CLOSED_FORM_MARKERS = [("ring_frequency_hz", "f_r"), ("double_wall_limit_hz", "f_l"),
+                       ("bay_f11_cruise_hz", "f₁₁ cruise"), ("coincidence_skin_cabin_hz", "f_c")]
 
 
 def transmission_loss_figure(results: dict, names: list[str] | None = None, colors: dict | None = None) -> Figure:
@@ -151,17 +153,25 @@ def transmission_loss_figure(results: dict, names: list[str] | None = None, colo
         solution = results["solutions"][name]
         tl = np.asarray(solution["tl_diffuse_db"]["total"]) + np.asarray(solution["shunt_delta_tl_db"])
         _line(ax, bands, tl, colors[name], solution["label"])
+        f0 = (solution.get("double_wall") or {}).get("mass_air_mass_hz")
+        if f0:
+            ax.plot([f0], [np.interp(np.log(f0), np.log(bands), tl)], marker="v", ms=9, color=colors[name],
+                    mec=SURFACE, mew=1.2, ls="none")
         ends.append((tl[-1], solution["label"]))
     _band_axis(ax)
     ax.set_xlim(40, 9000)
     for key, text in CLOSED_FORM_MARKERS:
-        frequency = results["closed_form"][key]
+        frequency = results["closed_form"].get(key)
+        if frequency is None:
+            continue
         ax.axvline(frequency, color=AXIS, lw=1.0)
         ax.annotate(text, (frequency, 1.0), xycoords=("data", "axes fraction"), xytext=(3, -12),
                     textcoords="offset points", color=INK_SECONDARY, fontsize=8.5)
     _end_labels(ax, bands[-1], ends)
     ax.set_ylabel("TL (dB), diffuse incidence")
-    _title(ax, "Sidewall transmission loss (finite trim panel, incl. bridge path and shunt)")
+    ax.annotate("▼ = mass-air-mass f₀ of each build-up. Engine (acoustic) excitation only; the TBL path is not in this curve",
+                (0.0, -0.2), xycoords="axes fraction", color=INK_SECONDARY, fontsize=8)
+    _title(ax, "Sidewall transmission loss (finite trim panel, incl. bridge path)")
     _legend(ax, loc="upper left")
     return fig
 
@@ -200,8 +210,8 @@ def cabin_spectrum_figure(results: dict, location: str = "head", names: list[str
         solution = results["solutions"][name]
         _line(ax, bands, solution[location]["total_db"], colors[name], solution["label"])
         if location == "head" and "active_trim_result" in solution:
-            ax.plot(bands, solution["active_trim_result"]["head_with_anc"]["total_db"], color=colors[name],
-                    lw=LINE_WIDTH, ls="--", label=f"{solution['label']}, tonal ANC on")
+            ax.plot(bands, solution["active_trim_result"]["head_with_anc_and_broadband"]["total_db"], color=colors[name],
+                    lw=LINE_WIDTH, ls="--", label=f"{solution['label']}, control on")
     _band_axis(ax)
     ax.set_ylabel("Lp (dB re 20 µPa)")
     where = "passenger's head (window seat, engine side)" if location == "head" else "room average (reverberant)"
@@ -243,11 +253,11 @@ def sil_figure(results: dict, names: list[str] | None = None, colors: dict | Non
     bars = []
     for name in selected:
         solution = results["solutions"][name]
-        bars.append((solution["label"], solution["head"]["sil_db"], colors[name], None, solution["added_mass_kg_m2"]))
+        bars.append((_short(solution["label"]), solution["head"]["sil_db"], colors[name], None, solution["added_mass_kg_m2"]))
         if "active_trim_result" in solution:
-            anc = solution["active_trim_result"]["head_with_anc"]
-            bars.append((f"{solution['label']}\n+ tonal ANC", anc["sil_db"], colors[name], "//", solution["added_mass_kg_m2"]))
-    fig, (ax,) = _new_figure(max(6.0, 1.6 * len(bars) + 2), 4.2)
+            anc = solution["active_trim_result"]["head_with_anc_and_broadband"]
+            bars.append((f"{_short(solution['label'])} on", anc["sil_db"], colors[name], "//", solution["added_mass_kg_m2"]))
+    fig, (ax,) = _new_figure(7.5, 4.4)
     _apply_style(ax)
     low, high = results["cabin"]["sil_target_db"]
     ax.axhspan(low, high, color=GRID, zorder=0)
@@ -267,12 +277,60 @@ def sil_figure(results: dict, names: list[str] | None = None, colors: dict | Non
     return fig
 
 
+def _short(label: str) -> str:
+    """'V3.1 V2 + ANC' -> 'V3.1' for crowded bar labels (the full names are in the legend/table)."""
+    first = label.split()[0]
+    return first if first[:1] == "V" else label
+
+
+def loudness_figure(results: dict, names: list[str] | None = None, colors: dict | None = None) -> Figure:
+    """Loudness at the head (ISO 532-1, sone) of each solution; control-on result as a hatched extra bar.
+
+    Loudness in sone is proportional to how loud it sounds: half the sone value sounds half as loud.
+    """
+    colors = colors or solution_colors(results)
+    bars = []
+    for name in _selected(results, names):
+        solution = results["solutions"][name]
+        value = solution["head"].get("loudness_sone", float("nan"))
+        bars.append((_short(solution["label"]), value, colors[name], None))
+        if "active_trim_result" in solution:
+            anc = solution["active_trim_result"]["head_with_anc_and_broadband"]
+            bars.append((f"{_short(solution['label'])} on", anc.get("loudness_sone", float("nan")), colors[name], "//"))
+    fig, (ax,) = _new_figure(7.5, 4.4)
+    _apply_style(ax)
+    finite = [b[1] for b in bars if np.isfinite(b[1])]
+    if not finite:
+        ax.annotate("Loudness needs the mosqito package (pip install mosqito)", (0.5, 0.5),
+                    xycoords="axes fraction", ha="center", color=INK_SECONDARY)
+        _title(ax, "Loudness at the head")
+        return fig
+    reference = next((b[1] for b in bars if b[3] is None and np.isfinite(b[1]) and b[0] == "V1"), None)
+    for i, (label, value, color, hatch) in enumerate(bars):
+        if not np.isfinite(value):
+            continue
+        ax.bar(i, value, width=0.55, color=color, hatch=hatch, edgecolor=SURFACE, linewidth=0)
+        text = f"{value:.1f}"
+        if reference and value != reference:
+            text += f"\n{value / reference:.0%} of V1"
+        ax.annotate(text, (i, value), xytext=(0, 3), textcoords="offset points", ha="center", color=INK, fontsize=8.5)
+    ax.set_xticks(range(len(bars)))
+    ax.set_xticklabels([b[0] for b in bars], fontsize=8.5)
+    ax.set_ylim(0, max(finite) * 1.18)
+    ax.grid(axis="x", visible=False)
+    ax.set_ylabel("Loudness at the head (sone)")
+    _title(ax, "Loudness at the head (ISO 532-1)")
+    ax.annotate("Half the sone value sounds half as loud", (0.0, -0.16), xycoords="axes fraction",
+                color=INK_SECONDARY, fontsize=8)
+    return fig
+
+
 # ------------------------------------------------------------------ piezo shunt
 def shunt_figure(results: dict, names: list[str] | None = None, colors: dict | None = None) -> Figure:
     """Band TL gain of the RL shunts (vs short-circuited patches) for each solution that has them."""
     bands = np.asarray(results["bands_hz"])
     colors = colors or solution_colors(results)
-    shunted = [n for n in _selected(results, names) if results["solutions"][n]["piezo_shunt"]]
+    shunted = [n for n in _selected(results, names) if results["solutions"][n].get("piezo_shunt")]
     fig, (ax,) = _new_figure(8.5, 3.8)
     _apply_style(ax)
     width = 0.8 / max(len(shunted), 1)
@@ -305,7 +363,7 @@ def anc_convergence_figure(results: dict, name: str) -> Figure:
     ax.axhline(0, color=AXIS, lw=1.0)
     ax.set_xlabel("time (s); controller switched on at 1 s")
     ax.set_ylabel("error-mic level re. off (dB)")
-    _title(ax, "FxLMS convergence at the error microphones")
+    _title(ax, f"FxLMS convergence at the error microphones ({results['solutions'][name]['label']})")
     _legend(ax, loc="lower left")
     return fig
 
@@ -331,7 +389,8 @@ def anc_tones_figure(results: dict, name: str) -> Figure:
     top = max(max(anc["tonal"]["attenuation_mic_db"]), max(anc["tonal"]["attenuation_zone_db"]), 1.0)
     ax.set_ylim(top=top * 1.35)                       # headroom so the legend sits above the bars
     ax.set_ylabel("reduction (dB)")
-    _title(ax, "Engine tones: active trim panel")
+    kind = "headrest loudspeakers" if anc.get("kind") == "headrest" else "active trim panel"
+    _title(ax, f"Engine tones: {kind} ({results['solutions'][name]['label']})")
     _legend(ax, loc="upper left", ncols=2)
     return fig
 
@@ -351,7 +410,7 @@ def anc_broadband_figure(results: dict, name: str) -> Figure:
     ax.set_xlabel("1/3-octave band (Hz)")
     ax.grid(axis="x", visible=False)
     ax.set_ylabel("head-zone reduction (dB)")
-    _title(ax, "Broadband ANC: limited by the diffuse field and reference coherence")
+    _title(ax, f"Broadband ANC ({results['solutions'][name]['label']}): limited by the diffuse field and reference coherence")
     return fig
 
 
@@ -365,8 +424,10 @@ def all_figures(results: dict) -> dict[str, Figure]:
         "head_spectrum": cabin_spectrum_figure(results, "head"),
         "room_spectrum": cabin_spectrum_figure(results, "room"),
         "sil": sil_figure(results),
-        "shunt": shunt_figure(results),
+        "loudness": loudness_figure(results),
     }
+    if any(s.get("piezo_shunt") for s in results["solutions"].values()):
+        figures["shunt"] = shunt_figure(results)
     for name, solution in results["solutions"].items():
         figures[f"paths_{name}"] = path_breakdown_figure(results, name)
         if "active_trim_result" in solution:

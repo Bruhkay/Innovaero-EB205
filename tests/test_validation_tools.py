@@ -39,7 +39,7 @@ def test_coupon_predictions_are_written(params, tmp_path):
     spec = coupon_bare_bay(params, flight, tmp_path)
     with open(tmp_path / "C1_bay_modes.csv", encoding="utf-8") as handle:
         first = next(csv.DictReader(handle))
-    assert float(first["flat_hz"]) == pytest.approx(337.4, abs=0.5)        # archive f11 formula
+    assert float(first["flat_hz"]) == pytest.approx(335.2, abs=0.5)        # archive f11 formula (report: 335 Hz)
     assert float(first["curved_pressurised_hz"]) > float(first["flat_hz"])
     assert spec["boundary"].startswith("simply supported")
     layered = coupon_layered_wall(params, flight, tmp_path)

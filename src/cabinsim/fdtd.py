@@ -21,6 +21,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .atmosphere import FlightCondition
+from .cld import skin_added_mass
 
 CFL_SAFETY = 0.5
 
@@ -196,7 +197,9 @@ def sidewall_layers(solution: dict, materials_cfg: dict, sidewall_depth_m: float
     kappa = cabin.density_kg_m3 * cabin.sound_speed_m_s**2
     skin_cfg = solution["skin"]
     solid = materials_cfg["solids"][skin_cfg["material"]]
-    skin_mass = solid["density"] * skin_cfg["thickness"] + skin_cfg["added_mass"]
+    skin_mass = solid["density"] * skin_cfg["thickness"] + skin_added_mass(skin_cfg, materials_cfg)
+    if solution.get("bare_shell", False):
+        return [limp_plate("skin", skin_mass, plate_thickness_m, max_speed)]
     blanket = solution["blanket"]
     porous = materials_cfg["porous"][blanket["material"]]
     layers = [limp_plate("skin", skin_mass, plate_thickness_m, max_speed),
@@ -205,7 +208,10 @@ def sidewall_layers(solution: dict, materials_cfg: dict, sidewall_depth_m: float
     if solution["septum"]["enabled"]:
         layers.append(limp_plate("septum", solution["septum"]["surface_mass"], plate_thickness_m, max_speed))
     layers.append(stretched_air("air gap", cabin.density_kg_m3, kappa, sidewall_depth_m - blanket["thickness"], exaggeration))
-    trim_mass = materials_cfg["panels"][solution["trim"]["panel"]]["surface_mass"] + solution["trim"]["added_mass"]
+    amm = solution.get("amm", {}) or {}
+    amm_mass = amm.get("surface_mass", 0.0) if amm.get("enabled", False) else 0.0
+    trim_mass = (materials_cfg["panels"][solution["trim"]["panel"]]["surface_mass"] + solution["trim"]["added_mass"]
+                 + amm_mass)
     layers.append(limp_plate("trim", trim_mass, plate_thickness_m, max_speed))
     return layers
 

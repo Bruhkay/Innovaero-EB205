@@ -7,13 +7,26 @@ enabled:
   note: "Switch the bridge path on/off"
 
 point_spacing:
-  value: 0.46
+  value: 0.65
   unit: m
   source: ASM
-  note: "Mean spacing e between trim attachment points (Sharp 1978 point-bridge model)"
+  note: "Equivalent spacing e = sqrt(area per point) of the trim attachment points (Sharp 1978). Brackets on every second frame (two-bay trim panels, as on the HAW Hamburg A320 segment), two rows per 1.066 x 0.8 m panel: e = sqrt(1.066 x 0.8 / 2) = 0.65 m. Was 0.46 m"
+  verify: "Count the real trim brackets per panel"
 
 isolator_gain:
   value: 15.0
   unit: dB
   source: ASM
   note: "Insertion loss of the trim isolators (grommets); should be measured"
+
+flanking_cap:
+  value: false
+  unit: "-"
+  source: DOC
+  note: "true: replace Sharp's bridge path by the report's flat structure-borne flanking limit (AS-8): treated-wall TL capped at cap_db"
+
+cap_db:
+  value: 48.0
+  unit: dB
+  source: DOC
+  note: "Report AS-8 / section 6.1: structure-borne flanking limits treated TL to 48 dB"

@@ -51,3 +51,19 @@ pressurised_skin_tension:
   unit: "-"
   source: ASM
   note: "Skin carries the full membrane load from cabin pressure: N_hoop = dp R, N_axial = dp R / 2"
+
+# Cabin windows: a separate, parallel transmission path through the sidewall (no blanket in the reveal).
+# Panes from outside to inside: outer structural pane | air | middle (fail-safe) pane | reveal air | inner pane.
+window:
+  enabled: {value: true, unit: "-", source: ASM, note: "Include the window path"}
+  width: {value: 0.272, unit: m, source: LIT, note: "787 cabin window 10.7 in wide (Boeing 787 marketing data)"}
+  height: {value: 0.467, unit: m, source: LIT, note: "787 cabin window 18.4 in tall (Boeing 787 marketing data)"}
+  clear_area_factor: {value: 0.88, unit: "-", source: ASM, note: "Rounded corners: clear area / (width x height)"}
+  centre_above_floor: {value: 1.05, unit: m, source: ASM, note: "Window centre height above the cabin floor"}
+  pitch: {value: 0.533, unit: m, source: ASM, note: "One window per frame bay (as in the HAW Hamburg A320 segment)"}
+  pane_material: PMMA_stretched
+  outer_pane_thickness: {value: 0.0095, unit: m, source: ASM, note: "Outer structural pane, stretched acrylic"}
+  pane_gap: {value: 0.008, unit: m, source: ASM, note: "Air gap between outer and middle pane"}
+  middle_pane_thickness: {value: 0.005, unit: m, source: ASM, note: "Middle fail-safe pane"}
+  reveal_depth: {value: 0.09, unit: m, source: ASM, note: "Air in the window reveal between middle pane and inner pane (no blanket)"}
+  inner_pane_thickness: {value: 0.004, unit: m, source: ASM, note: "Inner pane on the trim (dimming unit / dust cover)"}

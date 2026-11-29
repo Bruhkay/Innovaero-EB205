@@ -41,6 +41,11 @@ class CabinRoom:
         return float(arc + floor + 2 * self.cross_section_m2)
 
     @property
+    def trim_arc_m2(self) -> float:
+        """Trim surface (sidewalls + ceiling arc) of the section."""
+        return float(2 * self.half_angle_rad * self.trim_radius_m * self.length_m)
+
+    @property
     def volume_m3(self) -> float:
         return self.cross_section_m2 * self.length_m
 
@@ -54,6 +59,39 @@ def room_constant_m2(surface_m2: float, absorption: np.ndarray) -> np.ndarray:
 def absorption_per_band(bands_hz: np.ndarray, cabin_cfg: dict) -> np.ndarray:
     """Mean absorption coefficient, interpolated (log frequency) from the cabin.yaml support points."""
     return np.interp(np.log(bands_hz), np.log(cabin_cfg["absorption_frequencies"]), cabin_cfg["absorption_coefficients"])
+
+
+def maa_mpp_absorption(frequency_hz: np.ndarray, hole_diameter_m: float, plate_thickness_m: float,
+                       porosity: float, cavity_depth_m: float, air: Air) -> np.ndarray:
+    """Normal-incidence absorption of a micro-perforated panel over an air cavity.   [LIT] Maa (1998), JASA 104(5)
+
+    k  = d/2 sqrt(w rho / mu)   (perforate constant, d = hole diameter)
+    r  = 32 mu t / (sigma rho c d^2) [ sqrt(1 + k^2/32) + sqrt(2)/32 k d/t ]
+    wm = w t / (sigma c) [ 1 + 1/sqrt(9 + k^2/2) + 0.85 d/t ]
+    z  = r + j (wm - cot(w D / c)),   alpha = 4 r / ((1 + r)^2 + (wm - cot(w D/c))^2)
+    """
+    omega = 2 * np.pi * np.asarray(frequency_hz, float)
+    rho, c, mu = air.density_kg_m3, air.sound_speed_m_s, air.dynamic_viscosity_pa_s
+    d, t, sigma = hole_diameter_m, plate_thickness_m, porosity
+    k = d / 2 * np.sqrt(omega * rho / mu)
+    r = 32 * mu * t / (sigma * rho * c * d**2) * (np.sqrt(1 + k**2 / 32) + np.sqrt(2) / 32 * k * d / t)
+    wm = omega * t / (sigma * c) * (1 + 1 / np.sqrt(9 + k**2 / 2) + 0.85 * d / t)
+    reactance = wm - 1 / np.tan(omega * cavity_depth_m / c)
+    return 4 * r / ((1 + r) ** 2 + reactance**2)
+
+
+def absorption_with_mpp(bands_hz: np.ndarray, base_absorption: np.ndarray, room: "CabinRoom", mpp_cfg: dict,
+                        air: Air) -> np.ndarray:
+    """Room-average absorption when the trim face is micro-perforated.   [ASM]
+
+    The trim was counted as (almost) reflecting in the base value; the MPP adds its own absorption on
+    the perforated share of the trim arc:  alpha = alpha_base + (A_trim cov / S) alpha_mpp (1 - alpha_base).
+    Normal-incidence alpha is used as the random-incidence value (ASM).
+    """
+    alpha_mpp = maa_mpp_absorption(bands_hz, mpp_cfg["hole_diameter"], mpp_cfg["plate_thickness"],
+                                   mpp_cfg["porosity"], mpp_cfg["cavity_depth"], air)
+    share = room.trim_arc_m2 * mpp_cfg["coverage"] / room.surface_m2
+    return np.minimum(base_absorption + share * alpha_mpp * (1 - base_absorption), 0.95)
 
 
 def reverberant_mean_square(total_power_w: np.ndarray, room_constant: np.ndarray, air: Air) -> np.ndarray:

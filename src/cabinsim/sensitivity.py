@@ -15,7 +15,7 @@ from typing import Callable
 from .params import Params, load_params
 from .pipeline import run
 
-BASELINE, PASSIVE = "V0_baseline", "V1_passive"
+BASELINE, PASSIVE = "V0_bare", "V1_passive"
 
 
 @dataclass(frozen=True)
@@ -110,6 +110,7 @@ def study_params(params: Params) -> Params:
     p.solutions = {name: p.solutions[name] for name in (BASELINE, PASSIVE)}
     for solution in p.solutions.values():
         solution["active_trim"] = False
+        solution["headrest_anc"] = False
     return p
 
 

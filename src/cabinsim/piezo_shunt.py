@@ -190,7 +190,7 @@ class ShuntedBay:
         ky = k1 * np.sin(incidence_rad) * np.sin(azimuth_rad)
         blocked = 2.0 * np.exp(-1j * (kx * self.x + ky * self.y))
         force = self.mode_shapes.T @ blocked * self.element_area
-        dynamic = np.diag(self.modal_stiffness * (1 + 1j * self.skin.loss_factor) - omega**2 * self.modal_mass).astype(complex)
+        dynamic = np.diag(self.modal_stiffness * (1 + 1j * self.skin.bending_loss_at(omega)) - omega**2 * self.modal_mass).astype(complex)
         dynamic += self.electrical_stiffness(omega, shunt, negative_capacitance_ratio)
         r_cabin = self._radiation_modal(omega, cabin)
         dynamic += 1j * omega * (r_cabin + self._radiation_modal(omega, outside))
