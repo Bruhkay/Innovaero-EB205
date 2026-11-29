@@ -299,7 +299,7 @@ def run(params: Params, corrections: dict | None = None) -> dict:
 
     incident_total = total_db(setup.incident_db)
     return dict(
-        meta=dict(package="cabinsim", corrections=setup.corrections),
+        meta=dict(package="cabinsim", corrections=setup.corrections, flanking_cap_db=float(params.model["flanking_cap"])),
         bands_hz=setup.bands_hz.tolist(),
         flight=dict(outside=_air(setup.flight.outside), cabin=_air(setup.flight.cabin),
                     flight_speed_m_s=setup.flight.flight_speed_m_s),
