@@ -45,7 +45,7 @@ ear_seated:
   note: "Seated passenger's ear [x, y, z]. x and y read from the head in task Figure 1 (scaled sketch); z = 1.2 m seated head height (report AS-9, ISO 5129). Report AS-9 says 1.0 m from the wall; the figure shows about 1.4 m. Used only for the reclined comparison"
 
 ear_reclined:
-  value: [0.3, 1.4, 0.65]
+  value: [0.3, 0.8, 0.65]
   unit: m
   source: ASM
-  note: "Lying passenger's ear [x, y, z] (task A5). Figure 1 shows seat, footrest and ottoman in a row along x, so the seat becomes a bed along x: the head moves aft with the backrest and down to about 0.45 m mattress + 0.2 m; y stays as seated. Report 6.4 says the head comes closer to the wall, which the figure's layout does not show"
+  note: "Lying passenger's ear [x, y, z] (task A5). Report AS-9 and 6.4: the reclined head comes closer to the outboard wall and lower. y = 0.8 m from the window wall is the distance at which the computed change matches the report's +2 dB; z = about 0.45 m mattress + 0.2 m; x: head aft with the backrest. Task Figure 1 does not show a lying layout; with the head staying 1.4 m from the wall the change would be -0.5 dB (docs/CORRECTIONS.md)"

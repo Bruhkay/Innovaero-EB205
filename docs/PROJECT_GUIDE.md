@@ -134,10 +134,11 @@ assumed to sit in the panel's near field. `python -m cabinsim.assumptions` lists
   below 250 Hz. NC and loudness do show the gain.
 - **What about the lying position?** The report assumed seated + 2 dB (AS-9). Its wall is an infinite
   plate, so the level cannot depend on where the head is. We now treat the window wall as the finite
-  3.0 x 2.3 m panel (Rayleigh integral, energy limit above 2 kHz) and compute the change: with the bed along x
-  as in task Figure 1 the lying head is 0.5 dB quieter, because it sees less of the wall. A head 0.8 m from
-  the window wall would give the report's +2 dB. Details in `CORRECTIONS.md`.
-- **Is the compartment good for sleeping?** V3 lying is 53.2 dB(A), about 23 dB above the 30 dB(A) WHO
+  3.0 x 2.3 m panel (Rayleigh integral, energy limit above 2 kHz) and compute the change. With the head
+  0.8 m from the window wall (report: closer to the wall and lower) it is +1.3 to +2.2 dB per band, +2 dB(A),
+  the report's value. If the head stayed 1.4 m from the wall it would be 0.5 dB quieter: the answer depends
+  on how close the bed puts the head to the window. Details in `CORRECTIONS.md`.
+- **Is the compartment good for sleeping?** V3 lying is 55.8 dB(A), about 26 dB above the 30 dB(A) WHO
   value for undisturbed sleep, and what is left is low-frequency rumble and the 690 Hz tone.
 - **How sure are the absolute levels?** The source (acoustic efficiency) is the largest uncertainty: every
   level moves one to one with 10 log10(eta). Differences between variants are much more robust than

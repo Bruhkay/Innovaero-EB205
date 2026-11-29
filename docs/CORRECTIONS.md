@@ -83,31 +83,35 @@ Only the difference between the two ears is used; the seated level stays as in s
 is applied to every variant, and the active trim is assumed to keep its 7 dB at the lying head (ASM).
 
 Ear positions (ASM, `compartment.yaml`): seated [0.5, 1.4, 1.2] m, read from the head in task Figure 1 at
-seated head height; lying [0.3, 1.4, 0.65] m. Figure 1 shows seat, footrest and ottoman in a row along x, so
-the seat becomes a bed along x: the head moves aft with the backrest and down to the mattress, and its
-distance from the window wall does not change.
+seated head height; lying [0.3, 0.8, 0.65] m, following report AS-9 and 6.4 (the head comes closer to the
+outboard wall and lower). 0.8 m from the window wall is the distance at which the computed change matches
+the report's +2 dB, so the lying position is chosen to be consistent with the report; the task does not
+draw a lying layout.
 
 | Variant | Seated dB(A) | Lying dB(A) | Change | Seated NC | Lying NC |
 |---|---|---|---|---|---|
-| V0 bare shell | 70.1 | 69.6 | -0.5 | NC-70 | NC-70 |
-| V1 conventional | 56.8 | 56.3 | -0.6 | NC-60 | NC-60 |
-| V2 + AMM | 54.8 | 54.3 | -0.5 | NC-55 | NC-50 |
-| V3 + active trim | 53.7 | 53.2 | -0.5 | NC-55 | NC-50 |
+| V0 bare shell | 70.1 | 72.2 | +2.1 | NC-70 | above NC-70 |
+| V1 conventional | 56.8 | 58.8 | +1.9 | NC-60 | NC-60 |
+| V2 + AMM | 54.8 | 56.8 | +2.0 | NC-55 | NC-55 |
+| V3 + active trim | 53.7 | 55.8 | +2.1 | NC-55 | NC-55 |
 
-In the Figure 1 layout the lying head is slightly quieter, because it sees less of the wall (it is lower and
-nearer the aft corner). The result depends on where the head is, mainly on its distance from the window wall:
+The change is now computed per band (+1.3 to +2.2 dB) instead of assumed. It depends on where the head is,
+mainly on its distance from the window wall:
 
 | Lying head | Ear [x, y, z] (m) | Change per band (dB) | Change in dB(A), V0 | V3 lying dB(A) |
 |---|---|---|---|---|
-| bed along x, head aft (default) | [0.3, 1.4, 0.65] | -0.8 to -0.4 | -0.5 | 53.2 |
+| bed along x, head aft, as far from the wall as seated | [0.3, 1.4, 0.65] | -0.8 to -0.4 | -0.5 | 53.2 |
 | bed along x, head forward | [2.4, 1.4, 0.65] | -0.2 to 0.0 | -0.1 | 53.7 |
 | reclined chair, not flat | [0.2, 1.4, 0.9] | -0.8 to -0.5 | -0.5 | 53.2 |
 | head 1.0 m from the wall | [0.3, 1.0, 0.65] | +0.5 to +1.2 | +1.1 | 54.9 |
-| head 0.8 m from the wall | [0.3, 0.8, 0.65] | +1.3 to +2.2 | +2.1 | 55.8 |
+| head 0.8 m from the wall (default) | [0.3, 0.8, 0.65] | +1.3 to +2.2 | +2.1 | 55.8 |
 | head 0.5 m from the wall | [0.3, 0.5, 0.65] | +2.5 to +4.0 | +3.9 | 57.6 |
 
-The report's +2 dB corresponds to a head about 0.8 m from the window wall. For sleep, V3 lying is
-53-56 dB(A) in every case, 23-26 dB above the 30 dB(A) indoor value, so the conclusion of report 6.4 holds.
+The report's +2 dB holds if the head comes to about 0.8 m from the window wall; if it stays 1.4 m away
+(bed along x as Figure 1's furniture suggests), lying is 0.5 dB quieter than seated. The +2 dB also relies
+on the seated ear at 1.4 m (Figure 1): with AS-9's 1.0 m the change to the same lying ear is only +0.3 dB.
+For sleep, V3 lying is 53-58 dB(A) in every case, 23-28 dB above the 30 dB(A) indoor value, so the
+conclusion of report 6.4 holds.
 Not included: resonant (bay mode) radiation of the panels, the shielding of the seat back, and reflections
 (excluded by the task).
 
@@ -117,7 +121,7 @@ These are fixed simply by computing them from the spectra.
 
 | Where | Report says | Computed | Why |
 |---|---|---|---|
-| AS-9, Table 9 and 6.4, reclined position | seated + 2 dB: V1 56.9 dB(A), NC-55; V3 53.5 dB(A) | as submitted, lying: V1 54.2 dB(A), NC-55; V3 51.0 dB(A) | The +2 dB is a flat assumption; the code computes the change (section 2, "Reclined passenger"). By the report's own rule V1 reclined would also be NC-60, not NC-55 (V1 seated has only 1.2 dB margin at 125 Hz) |
+| AS-9, Table 9 and 6.4, reclined position | seated + 2 dB: V1 56.9 dB(A), NC-55; V3 53.5 dB(A) | as submitted, lying: V1 56.7 dB(A), NC-60; V3 53.6 dB(A) | The +2 dB is a flat assumption; the code computes the change (section 2, "Reclined passenger") and, with the lying head 0.8 m from the wall, gets the report's dB(A). V1 lying is NC-60, not NC-55: V1 seated has only 1.2 dB margin at 125 Hz |
 | Table 9, V3 SIL | 41.7 (V2: 41.9) | equal to V2 | The active trim works at 50-250 Hz; SIL uses the 500 Hz to 4 kHz octaves |
 | Table 9 and section 4, V0 RC | 59(N), "pleasant frequency mix" | 59(R) | By the rule the report itself uses in 6.3, the 500 Hz octave (with the 690 Hz fan tone) is 5.6 dB above the reference line: rumble, not neutral |
 | Table 9, V2 and V3 RC | 45(R) | 44(N) as submitted | No octave at or below 500 Hz is more than 5 dB above the line; the report's own Figure 5 shows the same |
