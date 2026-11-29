@@ -1,0 +1,293 @@
+"""The report's calculation chain from the engine to the passenger's ear, for every variant (task A2-A5).
+
+  1. air at cruise and in the cabin          atmosphere.flight_condition     report Table 1
+  2. geometry and the dominant path          geometry.decomposition          report 3.1, Table 4
+  3. engine sound power and spectrum         source.engine_spectrum          report 3.2
+  4. incident level on the outer shell       source.free_field_level_db      report 3.3
+  5. transmission loss of each variant       wall_tl()                       report 3.4, 3.5, 6.1, AS-8, AS-10
+  6. level at the ear, seated and reclined   ear_levels()                    report 3.5, AS-9, AS-10
+  7. ratings                                 rate()                          report 2, Table 9
+
+The corrections to the report (model.yaml -> corrections, docs/CORRECTIONS.md) can be switched one by
+one; with all of them off the model gives the submitted report's numbers.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from . import metrics, wall
+from .atmosphere import FlightCondition, flight_condition
+from .geometry import decomposition
+from .params import Params
+from .source import EngineSpectrum, engine_spectrum, free_field_level_db
+
+CORRECTIONS = ("cabin_impedance", "projected_area", "skin_damping_mass")
+PATHS = ("broadband", "tonal")
+
+
+@dataclass(frozen=True)
+class Setup:
+    """Everything that does not depend on the variant."""
+    params: Params
+    corrections: dict
+    flight: FlightCondition
+    bands_hz: np.ndarray            # nominal centres (labels, ratings)
+    frequencies_hz: np.ndarray      # exact centres (physics)
+    geometry: dict
+    spectrum: EngineSpectrum
+    incident_db: dict               # {'broadband': ..., 'tonal': ...} band levels on the outer shell
+
+
+def build_setup(params: Params, corrections: dict | None = None) -> Setup:
+    flight = flight_condition(params.flight)
+    chosen = dict(params.model["corrections"])
+    chosen.update(corrections or {})
+    bands = np.asarray(params.compartment["bands"], float)
+    frequencies = metrics.exact_band_centres(bands)
+    geometry = decomposition(params.compartment["size"], params.engine["position"],
+                             params.compartment["outer_shell_face"])
+    spectrum = engine_spectrum(frequencies, params.engine, flight.flight_speed_m_s)
+    incident = {path: free_field_level_db(metrics.power_level_db(np.maximum(power, 1e-30)), geometry["distance_m"],
+                                          flight.outside.impedance_rayl)
+                for path, power in (("broadband", spectrum.broadband_w), ("tonal", spectrum.tonal_w))}
+    return Setup(params=params, corrections=chosen, flight=flight, bands_hz=bands, frequencies_hz=frequencies,
+                 geometry=geometry, spectrum=spectrum, incident_db=incident)
+
+
+def total_db(paths_db: dict) -> np.ndarray:
+    return metrics.db_sum(np.stack([paths_db[p] for p in PATHS]), axis=0)
+
+
+# ------------------------------------------------------------------ skin
+def skin_properties(params: Params, surface_mass_kg_m2: float, sound_speed_m_s: float) -> dict:
+    """Ring frequency, quasi-isotropic bending stiffness and the orthotropic critical band of the skin.
+
+    The critical band uses the two principal moduli and, as in the report, the cabin sound speed. For waves
+    from outside the lowest trace-matching frequency uses the outside sound speed instead, and for the actual
+    incidence it is f_c / sin^2(theta); the report's band lies between the two (docs/CORRECTIONS.md, note N1).
+    """
+    skin = params.materials["skin"]
+    t, nu = skin["thickness"], skin["poisson_ratio"]
+    c_l = wall.longitudinal_wave_speed(skin["youngs_modulus"], skin["density"], nu)
+    band = sorted(wall.coincidence_frequency(sound_speed_m_s, surface_mass_kg_m2, wall.bending_stiffness(e, t, nu))
+                  for e in skin["youngs_modulus_range"])
+    return dict(longitudinal_wave_speed_m_s=c_l,
+                ring_frequency_hz=wall.ring_frequency(c_l, params.materials["fuselage"]["radius"]),
+                bending_stiffness_nm=wall.bending_stiffness(skin["youngs_modulus"], t, nu),
+                critical_band_hz=band)
+
+
+def skin_tl(setup: Setup, surface_mass_kg_m2: float) -> np.ndarray:
+    """Curved, orthotropic CFRP skin between the outside air and the cabin-pressure air   [report 3.4, 3.5]
+
+    TL = TL0(two media) - 5 dB (field incidence), with the coincidence plateau and the curvature correction.
+    """
+    model = setup.params.model
+    z_out, z_in = setup.flight.outside.impedance_rayl, setup.flight.cabin.impedance_rayl
+    props = skin_properties(setup.params, surface_mass_kg_m2, setup.flight.cabin.sound_speed_m_s)
+
+    def field_tl(f):
+        return wall.two_medium_mass_law_db(f, surface_mass_kg_m2, z_out, z_in) - model["field_incidence_correction"]
+
+    tl = wall.coincidence_shape_db(setup.frequencies_hz, field_tl, props["critical_band_hz"],
+                                   model["coincidence_dip"], model["coincidence_slope_above"])
+    return tl + wall.curvature_correction_db(setup.frequencies_hz, props["ring_frequency_hz"],
+                                             model["curvature_stiffening"], model["ring_frequency_dip"])
+
+
+# ------------------------------------------------------------------ variants
+def leaf_masses(setup: Setup, solution: dict) -> dict:
+    """Surface masses of the two leaves and the added mass of a variant [kg/m^2]."""
+    skin = setup.params.materials["skin"]
+    treatments = setup.params.materials["treatments"]
+    by_leaf = {"skin": 0.0, "inner": 0.0, "cavity": 0.0, "device": 0.0}
+    for key in solution["treatments"]:
+        item = treatments[key]
+        if item["leaf"] not in by_leaf:
+            raise ValueError(f"treatment {key}: leaf must be one of {tuple(by_leaf)}, got {item['leaf']!r}")
+        by_leaf[item["leaf"]] += item["surface_mass"]
+    m_skin = skin["density"] * skin["thickness"]
+    m1 = m_skin + (by_leaf["skin"] if setup.corrections["skin_damping_mass"] else 0.0)
+    return dict(skin_kg_m2=m_skin, m1_kg_m2=m1, m2_kg_m2=by_leaf["inner"], added_kg_m2=sum(by_leaf.values()))
+
+
+def wall_tl(setup: Setup, solution: dict) -> dict:
+    """Transmission loss of one variant   [report 3.4, 6.1, AS-8, AS-10]
+
+    No inner leaf (V0): the skin alone.
+    Double wall: Sharp (1978) with m1 (skin side) and m2 (trim side); + metamaterial gain in its band (AS-10);
+    capped at the flanking limit (AS-8), but never below the skin alone (the flanking path still crosses the
+    skin, as in report Figure 3 above 4 kHz).
+    """
+    model = setup.params.model
+    cabin = setup.flight.cabin
+    masses = leaf_masses(setup, solution)
+    m1, m2 = masses["m1_kg_m2"], masses["m2_kg_m2"]
+    tl_skin = skin_tl(setup, m1)
+    result = dict(masses, mass_air_mass_hz=None, limit_frequency_hz=None)
+    if m2 <= 0:
+        return dict(result, tl_db=tl_skin)
+    depth = setup.params.materials["cavity_depth"]
+    f0 = wall.mass_air_mass_frequency(m1, m2, depth, cabin.pressure_pa)
+    fl = wall.cavity_limit_frequency(cabin.sound_speed_m_s, depth)
+    tl_inner = (wall.two_medium_mass_law_db(setup.frequencies_hz, m2, cabin.impedance_rayl, cabin.impedance_rayl)
+                - model["field_incidence_correction"])
+    tl = wall.sharp_double_wall_db(setup.frequencies_hz, tl_skin, tl_inner, skin_tl(setup, m1 + m2), f0, fl,
+                                   depth, cabin.sound_speed_m_s)
+    if solution.get("amm", False):
+        tl = tl + wall.band_gain_db(setup.bands_hz, model["amm_gain"], model["amm_band"])
+    tl = np.maximum(np.minimum(tl, model["flanking_cap"]), tl_skin)
+    return dict(result, tl_db=tl, mass_air_mass_hz=f0, limit_frequency_hz=fl)
+
+
+def receiver_offset_db(setup: Setup) -> float:
+    """Level change from the incident pressure to the ear, apart from the TL   [report 3.5 + corrections]
+
+    report:     Lp,in = Lp,ext - TL
+    corrected:  Lp,in = Lp,ext + 10 log10(cos theta) - TL + 10 log10(Z_cabin / Z_outside)
+    The geometric term 10 log10(S / 2 pi r^2) (+0.4 dB at 1 m) stays neglected, as in the report.
+    """
+    offset = 0.0
+    if setup.corrections["projected_area"]:
+        offset += 10 * np.log10(setup.geometry["cos_theta"])
+    if setup.corrections["cabin_impedance"]:
+        offset += 10 * np.log10(setup.flight.cabin.impedance_rayl / setup.flight.outside.impedance_rayl)
+    return float(offset)
+
+
+def ear_levels(setup: Setup, tl_db: np.ndarray, active_control: bool) -> dict:
+    """Band levels per path at the ear, seated and reclined   [report 3.5, AS-9, AS-10]"""
+    model = setup.params.model
+    reduction = (wall.band_gain_db(setup.bands_hz, model["anc_gain"], model["anc_band"]) if active_control
+                 else np.zeros(len(setup.bands_hz)))
+    seated = {path: setup.incident_db[path] + receiver_offset_db(setup) - tl_db - reduction for path in PATHS}
+    reclined = {path: levels + model["reclined_offset"] for path, levels in seated.items()}
+    return dict(seated=seated, reclined=reclined)
+
+
+def rate(setup: Setup, paths_db: dict) -> dict:
+    """Band levels and every single-number rating of report Table 9."""
+    bands = setup.bands_hz
+    levels = total_db(paths_db)
+    return dict(total_db=levels.tolist(), paths_db={k: np.asarray(v).tolist() for k, v in paths_db.items()},
+                octaves_db={str(k): v for k, v in metrics.octave_levels(bands, levels).items()},
+                overall_db=metrics.overall_level(levels), dba=metrics.a_weighted_level(bands, levels),
+                sil_db=metrics.speech_interference_level(bands, levels),
+                loudness_sone=metrics.loudness_sone(bands, levels, setup.params.compartment["loudness_field"]),
+                **metrics.noise_criterion(bands, levels), **metrics.room_criterion(bands, levels))
+
+
+def mass_budget(setup: Setup, added_kg_m2: float) -> dict:
+    """Added mass over the whole envelope (materials enclose the compartment, task notes) and fuel   [report 5.3]"""
+    model = setup.params.model
+    kg = added_kg_m2 * setup.geometry["envelope_area_m2"]
+    return dict(added_kg_m2=added_kg_m2, added_kg=kg, fuel_kg=kg * model["fuel_burn_rate"] * model["sector_time"])
+
+
+def evaluate(setup: Setup) -> dict:
+    """Every variant: TL, levels at the ear (seated, reclined), ratings and mass."""
+    solutions = {}
+    for name, solution in setup.params.solutions.items():
+        wall_result = wall_tl(setup, solution)
+        ears = ear_levels(setup, wall_result["tl_db"], solution.get("active_control", False))
+        masses = mass_budget(setup, wall_result["added_kg_m2"])
+        solutions[name] = dict(
+            label=solution["label"], description=solution["description"], treatments=list(solution["treatments"]),
+            amm=bool(solution.get("amm", False)), active_control=bool(solution.get("active_control", False)),
+            tl_db=np.asarray(wall_result["tl_db"]).tolist(),
+            m1_kg_m2=wall_result["m1_kg_m2"], m2_kg_m2=wall_result["m2_kg_m2"],
+            mass_air_mass_hz=wall_result["mass_air_mass_hz"], limit_frequency_hz=wall_result["limit_frequency_hz"],
+            seated=rate(setup, ears["seated"]), reclined=rate(setup, ears["reclined"]), **masses)
+    return solutions
+
+
+def octave_table(setup: Setup, solution_result: dict) -> dict:
+    """Report Table 5 for one variant: octave levels incident on the shell, TL of the wall, level at the ear.
+    The octave TL is incident minus transmitted (energy sums), so it weights the bands by the spectrum."""
+    incident = total_db(setup.incident_db)
+    transmitted = incident - np.asarray(solution_result["tl_db"])
+    oct_in = metrics.octave_levels(setup.bands_hz, incident)
+    oct_tr = metrics.octave_levels(setup.bands_hz, transmitted)
+    return dict(octaves_hz=list(oct_in), incident_db=list(oct_in.values()),
+                tl_db=[oct_in[k] - oct_tr[k] for k in oct_in],
+                ear_db=list(solution_result["seated"]["octaves_db"].values()))
+
+
+def closed_form(setup: Setup) -> dict:
+    """Characteristic numbers of the skin and the double wall (report 3.4, 6.1)."""
+    params = setup.params
+    skin = params.materials["skin"]
+    fuselage = params.materials["fuselage"]
+    m = skin["density"] * skin["thickness"]
+    props = skin_properties(params, m, setup.flight.cabin.sound_speed_m_s)
+    outside_band = skin_properties(params, m, setup.flight.outside.sound_speed_m_s)["critical_band_hz"]
+    sin2 = 1 - setup.geometry["cos_theta"] ** 2
+    shell = params.compartment["outer_shell_face"]
+    shell_area = next(face["area_m2"] for face in setup.geometry["faces"] if face["face"] == shell)
+    return dict(skin_surface_mass_kg_m2=m, bending_stiffness_nm=props["bending_stiffness_nm"],
+                longitudinal_wave_speed_m_s=props["longitudinal_wave_speed_m_s"],
+                ring_frequency_hz=props["ring_frequency_hz"],
+                critical_band_hz=props["critical_band_hz"],
+                critical_band_outside_air_hz=outside_band,
+                trace_matching_band_hz=[f / sin2 for f in outside_band],
+                bay_f11_hz=wall.bay_fundamental_frequency(props["bending_stiffness_nm"], m, fuselage["frame_pitch"],
+                                                          fuselage["stringer_pitch"]),
+                modal_density_per_hz=wall.modal_density(shell_area, m, props["bending_stiffness_nm"]),
+                cavity_limit_hz=wall.cavity_limit_frequency(setup.flight.cabin.sound_speed_m_s,
+                                                            params.materials["cavity_depth"]))
+
+
+def _air(air) -> dict:
+    return dict(temperature_k=air.temperature_k, pressure_pa=air.pressure_pa, density_kg_m3=air.density_kg_m3,
+                sound_speed_m_s=air.sound_speed_m_s, impedance_rayl=air.impedance_rayl)
+
+
+def run(params: Params, corrections: dict | None = None) -> dict:
+    """Run the chain for every variant and return a JSON-ready dict.
+
+    Besides the main result (the corrections in model.yaml, or `corrections` overriding them) it holds the
+    report as submitted (all corrections off) and a ledger that switches the corrections on one by one.
+    """
+    setup = build_setup(params, corrections)
+    solutions = evaluate(setup)
+    first = next(iter(solutions))
+
+    off = {name: False for name in CORRECTIONS}
+    ledger_steps = [("as submitted", dict(off))]
+    current = dict(off)
+    for name in CORRECTIONS:
+        current = dict(current, **{name: True})
+        ledger_steps.append((name, dict(current)))
+    ledger = []
+    for step, flags in ledger_steps:
+        step_solutions = evaluate(build_setup(params, flags))
+        ledger.append(dict(step=step, corrections=flags,
+                           seated_dba={n: s["seated"]["dba"] for n, s in step_solutions.items()},
+                           seated_sil_db={n: s["seated"]["sil_db"] for n, s in step_solutions.items()}))
+    submitted = evaluate(build_setup(params, off))
+
+    incident_total = total_db(setup.incident_db)
+    return dict(
+        meta=dict(package="cabinsim", corrections=setup.corrections),
+        bands_hz=setup.bands_hz.tolist(),
+        flight=dict(outside=_air(setup.flight.outside), cabin=_air(setup.flight.cabin),
+                    flight_speed_m_s=setup.flight.flight_speed_m_s),
+        geometry=setup.geometry,
+        source=dict(position_m=list(params.engine["position"]), acoustic_power_w=setup.spectrum.total_power_w,
+                    sound_power_level_db=setup.spectrum.sound_power_level_db, bpf_hz=setup.spectrum.bpf_hz,
+                    band_power_level_db=metrics.power_level_db(setup.spectrum.band_power_w).tolist(),
+                    incident_db=incident_total.tolist(), incident_paths_db={k: v.tolist() for k, v in setup.incident_db.items()},
+                    incident_total_db=metrics.overall_level(incident_total),
+                    receiver_offset_db=receiver_offset_db(setup)),
+        closed_form=closed_form(setup),
+        octave_table=octave_table(setup, solutions[first]),
+        sil_target_db=list(params.compartment["sil_target"]),
+        solutions=solutions,
+        as_submitted={name: dict(seated=dict(dba=s["seated"]["dba"], sil_db=s["seated"]["sil_db"],
+                                             overall_db=s["seated"]["overall_db"], nc=s["seated"]["nc"]),
+                                 reclined=dict(dba=s["reclined"]["dba"], sil_db=s["reclined"]["sil_db"]))
+                      for name, s in submitted.items()},
+        corrections_ledger=ledger,
+    )

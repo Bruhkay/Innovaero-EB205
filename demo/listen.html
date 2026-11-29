@@ -12,61 +12,50 @@
     <h1>Listen to the cabin</h1>
     <nav></nav>
   </header>
-  <p class="lead">What the passenger at the window seat on the engine side hears at cruise, for each solution.
-    Press play, then switch between solutions; playback continues from the same moment, so you can compare directly.</p>
+  <p class="lead">What the seated passenger in the VIP compartment hears at cruise, for each variant.
+    Press play, then switch between variants; playback continues from the same moment, so you can compare directly.</p>
   <div class="note"><b>Relative levels.</b> All files share one gain, so the differences you hear are the model's
     differences (synthesised band levels within ±0.6 dB of the model). The absolute loudness on your headphones
-    cannot be guaranteed: set the volume once on the baseline and then leave it. Use headphones; laptop speakers
-    cannot play the 50–125 Hz bands that dominate cabin noise. <span id="calibration"></span></div>
+    cannot be guaranteed: set the volume once on V0 and then leave it. Use headphones; laptop speakers
+    cannot play the 50–125 Hz bands that carry the rumble. <span id="calibration"></span></div>
   <div class="controls">
     <button id="play" style="min-width:110px">▶ Play</button>
     <span id="status" class="sub"></span>
   </div>
   <div class="grid3" id="cases"></div>
   <div class="card" style="margin-top:16px">
-    <h2>Insertion loss at the head</h2>
-    <p class="sub">How much quieter the selected solution is than the baseline in each 1/3-octave band:
-      IL = L<sub>baseline</sub> − L<sub>solution</sub> (dB). Same axis for every solution. Hover for the levels.</p>
+    <h2>Insertion loss at the ear</h2>
+    <p class="sub">How much quieter the selected variant is than V0 in each 1/3-octave band:
+      IL = L<sub>V0</sub> − L<sub>variant</sub> (dB). Same axis for every variant. Hover for the levels.</p>
     <canvas id="chart" class="field" width="900" height="320"></canvas>
     <div class="legend" id="legend"></div>
   </div>
 
   <section class="card method">
     <h2>How this is calculated</h2>
-    <h3>1 · Band levels at the head (main model, Python <code>cabinsim.pipeline</code>)</h3>
+    <h3>1 · Band levels at the ear (Python <code>cabinsim.model</code>)</h3>
     <ol>
-      <li><b>Engine source</b>: sound power split into 1/3-octave bands (bell-shaped broadband) plus shaft-order
-        tones f<sub>k</sub> = order<sub>k</sub> · N1/60.</li>
-      <li><b>Sound on the fuselage</b>: point-source projection onto every fuselage panel, with distance r and
-        incidence angle cos θ = |û·n̂|:
-        <span class="eq"><math><msub><mi>L</mi><mrow><mi>p</mi><mo>,</mo><mtext>ext</mtext></mrow></msub><mo>=</mo><msub><mi>L</mi><mi>W</mi></msub><mo>−</mo><mn>10</mn><mspace width="0.17em"/><msub><mi>log</mi><mn>10</mn></msub><mo>(</mo><mn>4</mn><mi>π</mi><msup><mi>r</mi><mn>2</mn></msup><mo>)</mo><mo>+</mo><mn>10</mn><mspace width="0.17em"/><msub><mi>log</mi><mn>10</mn></msub><mrow><mo>(</mo><mfrac><mi>Z</mi><mn>400</mn></mfrac><mo>)</mo></mrow></math></span></li>
-      <li><b>Boundary layer (TBL)</b>: Goody point spectrum with the Mellen wavenumber spectrum, integrated over
-        wavenumber against the wall's response (the wall responds weakly to TBL patterns, except near aerodynamic coincidence).</li>
-      <li><b>Through the sidewall</b>: transfer matrix method (TMM). Each layer (skin, blanket with the Miki model,
-        septum, air gap, trim) is a 2×2 matrix; the skin impedance includes bending, cabin-pressure tension and
-        curvature. Finite-panel radiation by spatial windowing (Villot 2001); structure-borne bridge path (Sharp).
-        The metamaterial (V2) is a resonant mass layer in the TMM; active trim (V3) and headrest ANC (V3.1) come from the FxLMS simulation.</li>
-      <li><b>Cabin</b>: reverberant field (Sabine room constant) plus the direct field from the nearest panels:
-        <span class="eq"><math><msubsup><mi>p</mi><mtext>rev</mtext><mn>2</mn></msubsup><mo>=</mo><mfrac><mrow><mn>4</mn><mi>ρ</mi><mi>c</mi><mi>W</mi></mrow><mi>R</mi></mfrac><mo>,</mo><mspace width="1em"/><mi>R</mi><mo>=</mo><mfrac><mrow><mi>S</mi><mi>α</mi></mrow><mrow><mn>1</mn><mo>−</mo><mi>α</mi></mrow></mfrac></math><math><msubsup><mi>p</mi><mtext>dir</mtext><mn>2</mn></msubsup><mo>=</mo><mi>ρ</mi><mi>c</mi><munder><mo>∑</mo><mi>i</mi></munder><mfrac><mrow><msub><mi>W</mi><mi>i</mi></msub><mspace width="0.17em"/><mi>cos</mi><mspace width="0.17em"/><msub><mi>φ</mi><mi>i</mi></msub></mrow><mrow><mi>π</mi><msubsup><mi>r</mi><mi>i</mi><mn>2</mn></msubsup></mrow></mfrac></math></span></li>
-      <li><b>Single numbers</b>: SIL = mean of the 500, 1000, 2000, 4000 Hz octave levels; dB(A) = energy sum
-        of the A-weighted bands.</li>
+      <li><b>Engine</b>: W = η F U, spread over 1/3-octave bands (+3 dB/octave to 500 Hz, −5 dB/octave above) with the
+        blade-passage tone at 690 Hz.</li>
+      <li><b>On the shell</b>: free-field spreading over r = 15.04 m:
+        <span class="eq"><math><msub><mi>L</mi><mrow><mi>p</mi><mo>,</mo><mtext>ext</mtext></mrow></msub><mo>=</mo><msub><mi>L</mi><mi>W</mi></msub><mo>−</mo><mn>10</mn><mspace width="0.17em"/><msub><mi>log</mi><mn>10</mn></msub><mo>(</mo><mn>4</mn><mi>π</mi><msup><mi>r</mi><mn>2</mn></msup><mo>)</mo><mo>+</mo><mn>10</mn><mspace width="0.17em"/><msub><mi>log</mi><mn>10</mn></msub><mrow><mo>(</mo><mfrac><msub><mi>Z</mi><mtext>outside</mtext></msub><mn>400</mn></mfrac><mo>)</mo></mrow></math></span></li>
+      <li><b>Through the wall</b>: two-medium mass law (field incidence), curvature and coincidence corrections; the
+        treated variants are a double wall (Sharp 1978) capped at 48 dB.</li>
+      <li><b>At the ear</b>:
+        <span class="eq"><math><msub><mi>L</mi><mtext>in</mtext></msub><mo>=</mo><msub><mi>L</mi><mrow><mi>p</mi><mo>,</mo><mtext>ext</mtext></mrow></msub><mo>+</mo><mn>10</mn><mspace width="0.17em"/><msub><mi>log</mi><mn>10</mn></msub><mi>cos</mi><mi>θ</mi><mo>−</mo><mtext>TL</mtext><mo>+</mo><mn>10</mn><mspace width="0.17em"/><msub><mi>log</mi><mn>10</mn></msub><mrow><mo>(</mo><mfrac><msub><mi>Z</mi><mtext>cabin</mtext></msub><msub><mi>Z</mi><mtext>outside</mtext></msub></mfrac><mo>)</mo></mrow></math></span>
+        The active trim (V3) takes 7 dB off 50–250 Hz.</li>
     </ol>
     <h3>2 · Loss chart</h3>
-    <p>Insertion loss per band, from the same model levels:</p>
-    <span class="eq"><math><mtext>IL</mtext><mo>(</mo><mi>f</mi><mo>)</mo><mo>=</mo><msub><mi>L</mi><mtext>V0</mtext></msub><mo>(</mo><mi>f</mi><mo>)</mo><mo>−</mo><msub><mi>L</mi><mtext>solution</mtext></msub><mo>(</mo><mi>f</mi><mo>)</mo></math></span>
-    <p>Same seat, same source, same cabin. It contains every path (engine and TBL), so it is the gain the passenger
-      gets, not the transmission loss of the wall alone.</p>
+    <span class="eq"><math><mtext>IL</mtext><mo>(</mo><mi>f</mi><mo>)</mo><mo>=</mo><msub><mi>L</mi><mtext>V0</mtext></msub><mo>(</mo><mi>f</mi><mo>)</mo><mo>−</mo><msub><mi>L</mi><mtext>variant</mtext></msub><mo>(</mo><mi>f</mi><mo>)</mo></math></span>
     <h3>3 · Sound files (<code>cabinsim.auralisation</code>)</h3>
     <ul>
-      <li><b>Broadband part</b> (engine broadband + TBL): Gaussian noise made in the frequency domain (FFT synthesis,
-        random phase). The PSD is interpolated log-log between band centres and corrected per band twice, so each
-        band's mean square matches the model.</li>
-      <li><b>Tonal part</b>: sine waves at the engine tones. Each tone is split between the two engines with slightly
-        different N1, which gives the slow beating heard in real cabins.</li>
-      <li>Every file uses the same noise seed and <b>one common gain</b>, so the files differ only in their
-        spectra (fair A/B). Whole numbers of cycles make the loop click-free.</li>
+      <li><b>Broadband part</b>: Gaussian noise made in the frequency domain (FFT synthesis, random phase), corrected
+        per band so each band's mean square matches the model.</li>
+      <li><b>Tonal part</b>: a sine at the 690 Hz blade-passage frequency carrying the tone's share of its band.</li>
+      <li>Every file uses the same noise seed and <b>one common gain</b>, so the files differ only in their spectra
+        (fair A/B). Whole numbers of cycles make the loop click-free.</li>
     </ul>
-    <p class="ref">Hagood &amp; von Flotow (1991); Villot et al. (2001); Goody (2004); Mellen (1990); Sharp (1978).</p>
+    <p class="ref">Sharp (1978); Szechenyi (1971); Koval (1976); Misol (2019); ISO 532-1; IEC 61672-1.</p>
   </section>
 </div>
 <script src="data/demo_data.js"></script>

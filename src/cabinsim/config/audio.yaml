@@ -1,0 +1,25 @@
+# Settings of the sound files (cabinsim/auralisation.py). They do not change any computed level.
+
+sample_rate:
+  value: 44100
+  unit: Hz
+  source: ASM
+  note: "Sample rate of the .wav files"
+
+duration:
+  value: 8.0
+  unit: s
+  source: ASM
+  note: "Length of each file; the signal is exactly periodic, so it loops without a click"
+
+headroom:
+  value: 1.0
+  unit: dB
+  source: ASM
+  note: "Peak of the loudest file below digital full scale; all files share one gain"
+
+rolloff:
+  value: 12.0
+  unit: dB/octave
+  source: ASM
+  note: "Spectrum slope used outside the 25 Hz - 10 kHz band range"

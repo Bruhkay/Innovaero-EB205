@@ -49,17 +49,17 @@
     else { players[selected].pause(); e.target.textContent = "▶ Play"; }
   });
 
-  // ---- insertion-loss chart: baseline minus each solution, per band (positive = quieter)
+  // ---- insertion-loss chart: V0 minus each variant, per band (positive = quieter)
   var chart = document.getElementById("chart"), ctx = chart.getContext("2d");
   var pad = { l: 56, r: 16, t: 16, b: 34 };
-  // IL(f) = L_V0(f) - L_solution(f), both the model's 1/3-octave levels at the head
+  // IL(f) = L_V0(f) - L_variant(f), both the model 1/3-octave levels at the ear
   var losses = {}, all = [0];
   A.cases.forEach(function (c) {
     if (c.key === baseline.key) return;
     losses[c.key] = c.spectrum_db.map(function (v, k) { return baseline.spectrum_db[k] - v; });
     all = all.concat(losses[c.key]);
   });
-  var step = 2;                                                     // one fixed axis for every solution, so switching compares fairly
+  var step = 2;                                                     // one fixed axis for every variant, so switching compares fairly
   var yMax = Math.ceil(Math.max.apply(null, all) / step) * step + step, yMin = Math.floor(Math.min.apply(null, all) / step) * step;
   var slot = (chart.width - pad.l - pad.r) / bands.length;
   function xc(k) { return pad.l + (k + 0.5) * slot; }
@@ -88,7 +88,7 @@
       });
     } else {
       ctx.fillStyle = Demo.INK2; ctx.textAlign = "center"; ctx.font = "14px system-ui, sans-serif";
-      ctx.fillText(baseline.label + " is the reference (0 dB in every band). Pick a solution to see its loss.",
+      ctx.fillText(baseline.label + " is the reference (0 dB in every band). Pick a variant to see its loss.",
                    (pad.l + chart.width - pad.r) / 2, (pad.t + chart.height - pad.b) / 2);
     }
     ctx.strokeStyle = "#8f8e86"; ctx.lineWidth = 1;                  // 0 dB = no change, drawn over the bars

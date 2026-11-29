@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cabinsim"
-version = "0.1.0"
-description = "EB205 InnovAero: VIP cabin noise simulation (Boeing 787-9 sidewall, piezo shunts, active trim panel)"
+version = "0.2.0"
+description = "EB205 InnovAero 2026: VIP compartment noise model (technical report method with corrections)"
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "Team EB205" }]
@@ -13,6 +13,7 @@ dependencies = [
     "numpy>=1.26",
     "scipy>=1.11",
     "pyyaml>=6.0",
+    "mosqito>=1.2",
 ]
 
 [project.optional-dependencies]

@@ -13,65 +13,49 @@
     <nav></nav>
   </header>
   <section class="hero">
-    <h1>A quieter VIP cabin for the Boeing 787-9</h1>
-    <p>Engine noise and the turbulent boundary layer shake the composite skin; the sidewall lets part of that
-      energy into the cabin. Starting from the bare CFRP shell (V0) we stack the treatments of the report and model
-      each one from the engine to the passenger's ear.</p>
+    <h1>Acoustic comfort in the VIP compartment</h1>
+    <p>A 3.0 × 2.0 × 2.3 m VIP compartment on a twin-engine, long-haul CFRP wide-body (reference airframe Boeing
+      787-9) at 36 000 ft. The engine is a point source 15 m from the window wall; its sound passes the CFRP shell and,
+      in the treated variants, a double wall before it reaches the passenger's ear.</p>
   </section>
 
   <div class="grid3">
-    <div class="card"><h2>V1 · Conventional wall</h2><p class="sub">Constrained-layer damping on the skin, fibreglass
-      blanket and a trim panel with a bonded septum: the classic double wall.</p></div>
-    <div class="card"><h2>V2 · Metamaterial + MPP</h2><p class="sub">V1 plus a membrane acoustic metamaterial on the
-      trim, tuned to the double wall's mass-air-mass resonance, and a micro-perforated trim face.</p></div>
-    <div class="card"><h2>V3 · Active trim / V3.1 · ANC</h2><p class="sub">V3: the trim becomes an active panel (piezo
-      actuators, FxLMS, error microphones at the head). V3.1: V2 plus headrest loudspeakers doing the same.</p></div>
+    <div class="card"><h2>V1 · Conventional wall</h2><p class="sub">Constrained-layer damping on the skin,
+      fibreglass blanket and a trim panel with a bonded septum: the classic double wall.</p></div>
+    <div class="card"><h2>V2 · Metamaterial</h2><p class="sub">V1 plus a membrane acoustic metamaterial and
+      micro-perforated resonators tuned to 80–200 Hz, around the double wall's mass-air-mass resonance.</p></div>
+    <div class="card"><h2>V3 · Active trim</h2><p class="sub">V2 plus active trim panels (inertial actuators,
+      error microphones) that reduce the 50–250 Hz rumble.</p></div>
   </div>
 
   <div class="card" style="margin-top:16px">
-    <h2>Model results at the passenger's head</h2>
-    <p class="sub">Window seat on the engine side, cruise at 36 000 ft, Mach 0.85. VIP target:
-      <span id="target"></span> SIL.</p>
+    <h2>Results at the passenger's ear</h2>
+    <p class="sub">Seated and reclined, cruise at 36 000 ft, Mach 0.85. VIP target: <span id="target"></span> SIL.
+      The last column is the same model with every correction off, i.e. the technical report as submitted.</p>
     <div class="table-wrap"><table class="results" id="results"></table></div>
-    <p class="sub" style="margin-top:8px">Differences between solutions are more reliable than absolute levels.
-      Every input is tagged as from our archive, literature, or our assumption; the assumption register lists the
-      ones still to be verified.</p>
   </div>
 
   <h2 style="font-size:17px;margin:22px 0 10px">Explore</h2>
   <div class="grid3">
-    <a class="card" href="listen.html"><h2>Listen</h2><p class="sub">Hear the cabin with each solution and switch
+    <a class="card" href="listen.html"><h2>Listen</h2><p class="sub">Hear the compartment with each variant and switch
       between them without losing your place.</p></a>
-    <a class="card" href="fdtd.html"><h2>Cross-section waves</h2><p class="sub">Watch engine sound cross the
-      sidewall layers into the cabin, baseline next to a treated wall.</p></a>
-    <a class="card" href="quiet_zone.html"><h2>Quiet zone</h2><p class="sub">How large the zone of silence around
-      the head is, and why it shrinks with frequency.</p></a>
-    <a class="card" href="bay.html"><h2>Skin bay</h2><p class="sub">One skin bay vibrating, with the piezo
-      patches short-circuited and shunted (optional concept, not one of V0–V3.1).</p></a>
-    <a class="card" href="heatmap.html"><h2>3D heat map</h2><p class="sub">Where the engines hit the fuselage
-      hardest.</p></a>
   </div>
 
   <section class="card method">
     <h2>How the results are calculated</h2>
-    <p>One frequency-domain model per 1/3-octave band (50 Hz – 5 kHz), from the engine to the passenger's ear
-      (Python <code>cabinsim.pipeline</code>):</p>
+    <p>One calculation per 1/3-octave band (25 Hz – 10 kHz), from the engine to the ear (Python <code>cabinsim.model</code>):</p>
     <ol>
-      <li><b>Flight condition</b>: standard atmosphere at cruise for the outside air, cabin air at cabin altitude, and the
-        pressure difference that stretches the skin.</li>
-      <li><b>Sources</b>: engine sound power per band plus shaft-order tones; turbulent boundary layer from the Goody
-        point spectrum and the Mellen wavenumber spectrum.</li>
-      <li><b>Projection</b>: point-source spreading from each engine to every fuselage panel, with its own distance and angle.</li>
-      <li><b>Sidewall</b>: transfer matrix method (TMM), layer by layer, by angle of incidence; finite-panel radiation
-        (Villot windowing); structure-borne bridge path (Sharp). The TBL path integrates its wavenumber spectrum
-        against the same TMM.</li>
-      <li><b>Treatments</b>: V1 builds the double wall; V2 adds a locally resonant mass layer (AMM) in the TMM and the
-        Maa micro-perforated panel to the cabin absorption; V3 replaces the trim by an active panel and V3.1 adds
-        headrest loudspeakers, both with an FxLMS controller simulated in time.</li>
-      <li><b>Cabin</b>: reverberant field (Sabine) + direct field of the nearest panels → band levels at the head →
-        SIL (mean of the 500–4000 Hz octaves) and dB(A).</li>
+      <li><b>Air</b>: International Standard Atmosphere at 36 000 ft outside, 6 000 ft and 22 °C in the cabin.</li>
+      <li><b>Geometry</b>: task coordinates (+x forward, +y inboard from the window wall, +z up). The engine at
+        [−10; −8.5; −3.5] m sees the window wall at r = 15.04 m and θ = 55.6°; the window wall is the outer shell and the
+        dominant path.</li>
+      <li><b>Source</b>: W = η F U = 138 W (141.4 dB re 1 pW), +3 dB/octave to 500 Hz, −5 dB/octave above, an 8 dB
+        blade-passage tone at 690 Hz; free-field spreading to the shell.</li>
+      <li><b>Wall</b>: two-medium mass law with field incidence, curvature correction below the 358 Hz ring frequency,
+        orthotropic coincidence plateau; double wall after Sharp (1978), capped by the 48 dB flanking limit.</li>
+      <li><b>Ear</b>: L<sub>in</sub> = L<sub>ext</sub> + 10 log cos θ − TL + 10 log(Z<sub>cabin</sub>/Z<sub>outside</sub>);
+        the active trim takes 7 dB off 50–250 Hz; reclined is 2 dB higher. Then dB(A), SIL, NC, RC and ISO 532-1 loudness.</li>
     </ol>
-    <p>Each Explore page explains its own method at the bottom.</p>
   </section>
 </div>
 <script src="data/demo_data.js"></script>

@@ -1,73 +1,56 @@
-# Engine noise source. Coordinate system used everywhere in cabinsim:
-#   origin on the fuselage axis, in the plane of the engine fan face
-#   x along the fuselage axis, positive AFT (with the external flow)
-#   y positive to STARBOARD (right), z positive UP
-
-acoustic_power:
-  value: 138.0
-  unit: W
-  source: DOC
-  note: "W = eta F U_inf = 138 W per engine (EB205.pdf p.18) -> Lw = 141.4 dB re 1 pW"
-  verify: "What is the source for modelling the engine at 141.4 dB?"
+# Engine noise source (report section 3.2). The position uses the compartment coordinate system
+# (compartment.yaml: +x forward, +y inboard, +z up, origin at the aft window-wall floor corner).
 
 position:
-  value: [0.0, 9.8, -1.6]
+  value: [-10.0, -8.5, -3.5]
   unit: m
-  source: ASM
-  note: "Right engine fan-face centre. Spanwise ~9.8 m and 1.6 m below the axis estimated from 787-9 drawings; check against Boeing 787 Airport Planning document"
+  source: TASK
+  note: "Sound source coordinates from the origin (task Figure 1). The sound source is an engine"
 
-mirror_left_engine:
-  value: true
+cruise_thrust:
+  value: 55000.0
+  unit: N
+  source: ASM
+  note: "Cruise thrust of one engine (report 3.2). The report gives no source for this value"
+
+acoustic_efficiency:
+  value: 1.0e-5
   unit: "-"
   source: ASM
-  note: "Add a second, identical engine at y -> -y"
+  note: "Report AS-5: share of the propulsive power F U radiated as sound at cruise (an order below take-off). Largest single uncertainty"
 
 fan_blades:
   value: 18
   unit: "-"
   source: LIT
-  note: "GEnx-1B has 18 composite fan blades (GE Aviation)"
-
-fan_diameter:
-  value: 2.82
-  unit: m
-  source: LIT
-  note: "GEnx-1B fan diameter 111.1 in (GE Aviation catalogue)"
-  verify: "Are the engine dimensions as given (2.8 m fan)?"
+  note: "GEnx-1B fan: 18 composite blades (GE Aviation)"
 
 n1_speed:
   value: 2300.0
   unit: rpm
   source: ASM
-  note: "Cruise N1 (low-pressure spool) speed. Sets shaft frequency 38.3 Hz and BPF 690 Hz"
+  note: "Cruise fan speed (report 3.2). Blade-passage frequency = 18 x 2300 / 60 = 690 Hz"
 
-tone_energy_fraction:
-  value: 0.30
-  unit: "-"
-  source: ASM
-  note: "Share of the acoustic power that is in tones (BPF, harmonics, buzz-saw)"
-
-# Tones: shaft order and relative weight (weights are normalised in code).
-tones:
-  value: [[18, 0.60], [36, 0.25], [3, 0.10], [6, 0.05]]
-  unit: "[shaft order, weight]"
-  source: ASM
-  note: "BPF (order 18), 2xBPF, and two low buzz-saw orders"
-
-broadband_peak_frequency:
+spectrum_peak_frequency:
   value: 500.0
   unit: Hz
   source: ASM
-  note: "Peak of the broadband log-parabola spectrum"
+  note: "Report 3.2: the broadband spectrum peaks at 500 Hz"
 
-broadband_curvature:
-  value: 1.5
-  unit: dB/octave^2
+spectrum_slope_below:
+  value: 3.0
+  unit: dB/octave
   source: ASM
-  note: "Broadband level falls by curvature * (octaves from peak)^2"
+  note: "Report 3.2: rises at 3 dB/octave up to the peak"
 
-shadow_loss:
-  value: 15.0
+spectrum_slope_above:
+  value: -5.0
+  unit: dB/octave
+  source: ASM
+  note: "Report 3.2: falls at 5 dB/octave above the peak"
+
+tone_level:
+  value: 8.0
   unit: dB
   source: ASM
-  note: "Extra loss on fuselage panels that do not see the engine (geometric shadow)"
+  note: "Report 3.2: blade-passage tone. The 1/3-octave band holding the BPF lies this much above the broadband shape (reproduces report Table 5)"

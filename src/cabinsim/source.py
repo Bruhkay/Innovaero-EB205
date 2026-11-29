@@ -1,4 +1,4 @@
-"""Engine noise source: sound power per 1/3-octave band, split into broadband and tones."""
+"""Engine noise source (report 3.2) and the incident level on the outer shell (report 3.3)."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -7,81 +7,64 @@ import numpy as np
 
 from .metrics import band_edges_hz, power_level_db
 
+# p0^2 / I0 = (20e-6)^2 / 1e-12 = 400 Pa s/m: the "400" in the Lp,ext formula   [LIT] ISO 1683
+REFERENCE_IMPEDANCE_RAYL = 400.0
+
+
+def acoustic_power_w(efficiency: float, thrust_n: float, flight_speed_m_s: float) -> float:
+    """W = eta F U   [report 3.2]: a share eta of the propulsive power is radiated as sound."""
+    return efficiency * thrust_n * flight_speed_m_s
+
+
+def blade_passage_frequency(blades: int, n1_rpm: float) -> float:
+    """BPF = B N1 / 60   [Hz]."""
+    return blades * n1_rpm / 60.0
+
 
 @dataclass(frozen=True)
 class EngineSpectrum:
-    """Sound power of ONE engine per band. Powers in W, levels in dB re 1 pW."""
-    bands_hz: np.ndarray
-    broadband_power_w: np.ndarray
-    tonal_power_w: np.ndarray
-    shaft_frequency_hz: float
-    tone_frequencies_hz: np.ndarray     # frequency of each tone
-    tone_power_w: np.ndarray            # power of each tone
+    """Sound power of the engine per 1/3-octave band [W], split into broadband and the BPF tone."""
+    frequencies_hz: np.ndarray       # exact band centres
+    broadband_w: np.ndarray
+    tonal_w: np.ndarray
+    bpf_hz: float
+    total_power_w: float
 
     @property
-    def total_power_w(self) -> np.ndarray:
-        return self.broadband_power_w + self.tonal_power_w
+    def band_power_w(self) -> np.ndarray:
+        return self.broadband_w + self.tonal_w
 
     @property
-    def total_level_db(self) -> float:
-        return float(power_level_db(self.total_power_w.sum()))
+    def sound_power_level_db(self) -> float:
+        return float(power_level_db(self.total_power_w))
 
 
-def sound_power_level_db(acoustic_power_w: float) -> float:
-    """Lw = 10 log10(W / 10^-12)   [DOC] EB205 p.18;  138 W -> 141.4 dB."""
-    return float(power_level_db(acoustic_power_w))
+def engine_spectrum(frequencies_hz: np.ndarray, engine_cfg: dict, flight_speed_m_s: float) -> EngineSpectrum:
+    """Shape of report 3.2, scaled so the bands hold the total sound power W.
 
-
-def broadband_shape(bands_hz: np.ndarray, peak_hz: float, curvature_db_per_oct2: float) -> np.ndarray:
-    """Relative band powers of a log-parabola spectrum, normalised to sum 1.   [ASM]
-
-    L_rel(f) = -curvature * (log2(f / f_peak))^2
+    relative level  L(f) = s_below log2(f / f_peak)  for f <= f_peak,  s_above log2(f / f_peak) above it
+    BPF band        L += tone_level  (the extra power is the tone)
     """
-    octaves_from_peak = np.log2(np.asarray(bands_hz, float) / peak_hz)
-    relative_db = -curvature_db_per_oct2 * octaves_from_peak**2
-    weights = 10 ** (relative_db / 10)
-    return weights / weights.sum()
+    f = np.asarray(frequencies_hz, float)
+    octaves = np.log2(f / engine_cfg["spectrum_peak_frequency"])
+    relative_db = np.where(octaves <= 0, engine_cfg["spectrum_slope_below"] * octaves,
+                           engine_cfg["spectrum_slope_above"] * octaves)
+    broadband = 10 ** (relative_db / 10)
+    bpf = blade_passage_frequency(engine_cfg["fan_blades"], engine_cfg["n1_speed"])
+    lower, upper = band_edges_hz(f)
+    in_band = (bpf >= lower) & (bpf < upper)
+    tonal = np.where(in_band, broadband * (10 ** (engine_cfg["tone_level"] / 10) - 1), 0.0)
+    power = acoustic_power_w(engine_cfg["acoustic_efficiency"], engine_cfg["cruise_thrust"], flight_speed_m_s)
+    scale = power / (broadband.sum() + tonal.sum())
+    return EngineSpectrum(frequencies_hz=f, broadband_w=broadband * scale, tonal_w=tonal * scale, bpf_hz=bpf,
+                          total_power_w=power)
 
 
-def band_index_of(frequency_hz: float, bands_hz: np.ndarray) -> int | None:
-    """Index of the 1/3-octave band that contains `frequency_hz` (None if outside all bands)."""
-    lower, upper = band_edges_hz(bands_hz)
-    inside = np.where((frequency_hz >= lower) & (frequency_hz < upper))[0]
-    return int(inside[0]) if len(inside) else None
+def free_field_level_db(power_level_db_: np.ndarray, distance_m: float, impedance_rayl: float) -> np.ndarray:
+    """Lp,ext = Lw - 10 log10(4 pi r^2) + 10 log10(Z_outside / 400)   [report 3.3]
 
-
-def engine_spectrum(bands_hz: np.ndarray, engine_cfg: dict) -> EngineSpectrum:
-    """Split the engine acoustic power W into a broadband part and shaft-order tones.   [ASM]
-
-    shaft frequency f_s = N1 / 60;  tone k at f_k = order_k f_s with power W * fraction * w_k / sum(w)
-    Tones that fall outside the band range are dropped (their power is not counted).
+    Free-field spherical spreading of a point source (no reflections, task notes). The last term turns the
+    intensity into a pressure level in the thin outside air (p^2 = I rho c).
     """
-    bands = np.asarray(bands_hz, float)
-    total_w = engine_cfg["acoustic_power"]
-    tone_fraction = engine_cfg["tone_energy_fraction"]
-    shaft_hz = engine_cfg["n1_speed"] / 60.0
-
-    broadband = (1 - tone_fraction) * total_w * broadband_shape(
-        bands, engine_cfg["broadband_peak_frequency"], engine_cfg["broadband_curvature"])
-
-    orders = np.array([order for order, _ in engine_cfg["tones"]], float)
-    weights = np.array([weight for _, weight in engine_cfg["tones"]], float)
-    tone_freqs = orders * shaft_hz
-    tone_powers = tone_fraction * total_w * weights / weights.sum()
-
-    tonal = np.zeros_like(bands)
-    for freq, power in zip(tone_freqs, tone_powers):
-        index = band_index_of(freq, bands)
-        if index is not None:
-            tonal[index] += power
-    return EngineSpectrum(bands_hz=bands, broadband_power_w=broadband, tonal_power_w=tonal,
-                          shaft_frequency_hz=shaft_hz, tone_frequencies_hz=tone_freqs, tone_power_w=tone_powers)
-
-
-def engine_positions(engine_cfg: dict) -> list[np.ndarray]:
-    """Fan-face centre of the right engine, plus its mirror image if `mirror_left_engine`."""
-    right = np.asarray(engine_cfg["position"], float)
-    positions = [right]
-    if engine_cfg["mirror_left_engine"]:
-        positions.append(right * np.array([1.0, -1.0, 1.0]))
-    return positions
+    return (np.asarray(power_level_db_, float) - 10 * np.log10(4 * np.pi * distance_m**2)
+            + 10 * np.log10(impedance_rayl / REFERENCE_IMPEDANCE_RAYL))

@@ -1,0 +1,99 @@
+# Constants of the report's calculation method (report sections 3.4, 3.5, 5.3, 6.1 and Table 2),
+# and the corrections to the report (docs/CORRECTIONS.md). With every correction set to false the
+# model reproduces the submitted report (tests/test_model.py checks this).
+
+field_incidence_correction:
+  value: 5.0
+  unit: dB
+  source: LIT
+  note: "Field-incidence TL = normal-incidence TL0 - 5 dB (report 3.5; Sharp 1978)"
+
+curvature_stiffening:
+  value: 8.0
+  unit: dB
+  source: ASM
+  note: "Report 3.4: curvature stiffening below the ring frequency, up to 8 dB, falling linearly in f to 0 at f_r (first-order correction after Szechenyi 1971 and Koval 1976)"
+
+ring_frequency_dip:
+  value: 3.0
+  unit: dB
+  source: ASM
+  note: "Report 3.4: TL dip in the 1/3-octave band that holds the ring frequency"
+
+coincidence_dip:
+  value: 7.1
+  unit: dB
+  source: FIT
+  note: "Depth of the orthotropic coincidence plateau below the field mass law at the lower critical frequency. Not given in the report text; fitted to report Table 5 (2, 4, 8 kHz octave TL) together with coincidence_slope_above"
+
+coincidence_slope_above:
+  value: 14.8
+  unit: dB/octave
+  source: FIT
+  note: "TL rise above the upper critical frequency, fitted to report Table 5. Sharp/Cremer theory gives 9 dB/octave for a constant loss factor: open point"
+
+flanking_cap:
+  value: 48.0
+  unit: dB
+  source: ASM
+  note: "Report AS-8: structure-borne flanking through frames and mounts limits the treated wall's TL to 48 dB"
+
+amm_gain:
+  value: 8.0
+  unit: dB
+  source: ASM
+  note: "Report AS-10: metamaterial TL gain ('from the metamaterial literature', no specific source given)"
+
+amm_band:
+  value: [80.0, 200.0]
+  unit: Hz
+  source: ASM
+  note: "Report AS-10: band of the metamaterial gain, around the mass-air-mass resonance"
+
+anc_gain:
+  value: 7.0
+  unit: dB
+  source: LIT
+  note: "Report AS-10: active trim panels. Misol (2019) measured a mean of 6.3-7.7 dB in a full-scale fuselage"
+
+anc_band:
+  value: [50.0, 250.0]
+  unit: Hz
+  source: LIT
+  note: "Report AS-10. Misol (2019) found no reduction above about 390 Hz"
+
+reclined_offset:
+  value: 2.0
+  unit: dB
+  source: ASM
+  note: "Report AS-9: the reclined or lying head is closer to the wall and lower; level about 2 dB higher"
+
+fuel_burn_rate:
+  value: 0.035
+  unit: 1/h
+  source: ASM
+  note: "Report 5.3: fuel burnt per hour per kg carried (order of magnitude; replace with the operator's figure)"
+
+sector_time:
+  value: 14.0
+  unit: h
+  source: ASM
+  note: "Report 5.3: long-haul sector"
+
+# Corrections to the submitted report. Set all to false to get the report as submitted.
+corrections:
+  cabin_impedance:
+    value: true
+    unit: "-"
+    source: LIT
+    note: "Adds 10 log10(Z_cabin / Z_outside) = +4.9 dB. TL is a ratio of intensities (I = p^2 / rho c), so the cabin pressure is Lp,ext - TL + 10 log10(Z_cabin / Z_outside). Missing in report 3.5"
+  projected_area:
+    value: true
+    unit: "-"
+    source: LIT
+    note: "Adds 10 log10(cos theta) = -2.5 dB. A plane wave at incidence theta brings I cos(theta) per unit wall area (the report's own rule in 3.1). Missing in report 3.5"
+  skin_damping_mass:
+    value: true
+    unit: "-"
+    source: ASM
+    note: "Counts the 0.40 kg/m^2 damping layer (bonded to the skin) in the outer leaf m1, as smeared mass. The report used m1 = 6.28 kg/m^2 although Table 8 adds the layer"

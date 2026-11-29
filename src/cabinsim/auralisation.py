@@ -1,11 +1,10 @@
-"""Auralisation: turn the cabin spectrum at the passenger's head into a sound file.
+"""Auralisation: turn the band levels at the passenger's ear into a sound file.
 
-Broadband part (engine broadband + boundary layer): random noise shaped in the frequency domain so
-that every 1/3-octave band has the model's mean-square pressure. Tonal part: the engine shaft-order
-tones as sinusoids; each tone is split between the two engines whose N1 differ slightly, which gives
-the slow beating heard in real cabins.
-All files share ONE gain, so the level differences between solutions are kept. The absolute level
-on headphones cannot be guaranteed. Signals are exactly periodic (FFT synthesis, tones with a whole
+Broadband part: random noise shaped in the frequency domain so that every 1/3-octave band has the
+model's mean-square pressure. Tonal part: the fan blade-passage tone as a sinusoid (one engine, the
+dominant path of the task).
+All files share ONE gain, so the level differences between variants are kept. The absolute level on
+headphones cannot be guaranteed. Signals are exactly periodic (FFT synthesis, a tone with a whole
 number of cycles), so they loop without a click.
 """
 from __future__ import annotations
@@ -73,53 +72,40 @@ def broadband_noise(bands_hz: np.ndarray, band_mean_square_pa2: np.ndarray, samp
     return np.fft.irfft(spectrum, n_samples)
 
 
-def engine_tones(bands_hz: np.ndarray, band_tonal_mean_square_pa2: np.ndarray, tones: list[dict], sample_rate: int,
-                 n_samples: int, n1_mismatch: float, rng: np.random.Generator) -> np.ndarray:
-    """Sum of tones [Pa]. Each band's tonal mean-square is shared among the source tones in that band
-    (by source power), then split equally between engine 1 (f) and engine 2 (f (1 + mismatch)).
-    Frequencies are rounded to whole cycles over the signal so it loops cleanly."""
+def engine_tone(bands_hz: np.ndarray, band_tonal_mean_square_pa2: np.ndarray, tone_hz: float, sample_rate: int,
+                n_samples: int, rng: np.random.Generator) -> np.ndarray:
+    """The tonal mean-square of the band that holds `tone_hz` as one sine [Pa] (whole number of cycles)."""
     duration = n_samples / sample_rate
-    time = np.arange(n_samples) / sample_rate
     lower, upper = band_edges_hz(bands_hz)
-    signal = np.zeros(n_samples)
-    for b, band_ms in enumerate(band_tonal_mean_square_pa2):
-        in_band = [t for t in tones if lower[b] <= t["frequency_hz"] < upper[b] and t["power_w"] > 0]
-        total_power = sum(t["power_w"] for t in in_band)
-        for tone in in_band:
-            tone_ms = band_ms * tone["power_w"] / total_power
-            for factor in (1.0, 1.0 + n1_mismatch):
-                frequency = round(tone["frequency_hz"] * factor * duration) / duration
-                amplitude = np.sqrt(2 * tone_ms / 2)            # half the mean-square per engine
-                signal += amplitude * np.sin(2 * np.pi * frequency * time + rng.uniform(0, 2 * np.pi))
-    return signal
+    inside = np.where((tone_hz >= lower) & (tone_hz < upper))[0]
+    if len(inside) == 0:
+        return np.zeros(n_samples)
+    mean_square = float(np.asarray(band_tonal_mean_square_pa2)[inside[0]])
+    frequency = round(tone_hz * duration) / duration
+    time = np.arange(n_samples) / sample_rate
+    return np.sqrt(2 * mean_square) * np.sin(2 * np.pi * frequency * time + rng.uniform(0, 2 * np.pi))
 
 
-def listening_cases(results: dict) -> list[tuple[str, str, dict]]:
-    """(key, label, head level summary) for every solution, plus the tonal-ANC variant where present."""
-    cases = []
-    for name, solution in results["solutions"].items():
-        cases.append((name, solution["label"], solution["head"]))
-        if "active_trim_result" in solution:
-            cases.append((f"{name}_anc", f"{solution['label']}, control on",
-                          solution["active_trim_result"]["head_with_anc_and_broadband"]))
-    return cases
+def listening_cases(results: dict, position: str = "seated") -> list[tuple[str, str, dict]]:
+    """(key, label, level summary) for every variant at one position."""
+    return [(name, solution["label"], solution[position]) for name, solution in results["solutions"].items()]
 
 
-def synthesise(results: dict, visuals_cfg: dict, seed: int = 0) -> list[Auralisation]:
-    """Pressure signals at the head for every listening case. The same noise seed is used for every
-    case, so the files differ only in their spectra (a fair A/B comparison)."""
+def synthesise(results: dict, audio_cfg: dict, seed: int = 0, position: str = "seated") -> list[Auralisation]:
+    """Pressure signals at the ear for every variant. The same noise seed is used for every case,
+    so the files differ only in their spectra (a fair A/B comparison)."""
     bands = np.asarray(results["bands_hz"], float)
-    fs = int(visuals_cfg["audio_sample_rate"])
-    n_samples = int(round(visuals_cfg["audio_duration"] * fs))
+    fs = int(audio_cfg["sample_rate"])
+    n_samples = int(round(audio_cfg["duration"] * fs))
     output = []
-    for key, label, head in listening_cases(results):
-        paths = {path: mean_square_from_level(levels) for path, levels in head["paths_db"].items()}
-        broadband = broadband_noise(bands, paths["engine_broadband"] + paths["tbl"], fs, n_samples,
-                                    visuals_cfg["audio_rolloff_db_per_octave"], np.random.default_rng(seed))
-        tonal = engine_tones(bands, paths["engine_tonal"], results["source"]["tones"], fs, n_samples,
-                             visuals_cfg["audio_n1_mismatch"], np.random.default_rng(seed + 1))
-        output.append(Auralisation(key=key, label=label, signal_pa=broadband + tonal, sil_db=head["sil_db"],
-                                   dba=head["dba"], spectrum_db=head["total_db"]))
+    for key, label, levels in listening_cases(results, position):
+        paths = {path: mean_square_from_level(values) for path, values in levels["paths_db"].items()}
+        broadband = broadband_noise(bands, paths["broadband"], fs, n_samples, audio_cfg["rolloff"],
+                                    np.random.default_rng(seed))
+        tonal = engine_tone(bands, paths["tonal"], results["source"]["bpf_hz"], fs, n_samples,
+                            np.random.default_rng(seed + 1))
+        output.append(Auralisation(key=key, label=label, signal_pa=broadband + tonal, sil_db=levels["sil_db"],
+                                   dba=levels["dba"], spectrum_db=levels["total_db"]))
     return output
 
 
@@ -149,11 +135,11 @@ def wav_bytes(signal_pa: np.ndarray, gain: float, sample_rate: int) -> bytes:
     return buffer.getvalue()
 
 
-def write_audio(results: dict, visuals_cfg: dict, folder: Path, seed: int = 0) -> dict:
-    """Write one .wav per listening case; returns the list for the demo page."""
-    cases = synthesise(results, visuals_cfg, seed)
-    gain = common_gain([c.signal_pa for c in cases], visuals_cfg["audio_headroom_db"])
-    fs = int(visuals_cfg["audio_sample_rate"])
+def write_audio(results: dict, audio_cfg: dict, folder: Path, seed: int = 0) -> dict:
+    """Write one .wav per variant (seated); returns the list for the demo page."""
+    cases = synthesise(results, audio_cfg, seed)
+    gain = common_gain([c.signal_pa for c in cases], audio_cfg["headroom"])
+    fs = int(audio_cfg["sample_rate"])
     folder.mkdir(parents=True, exist_ok=True)
     entries = []
     for case in cases:
@@ -164,4 +150,4 @@ def write_audio(results: dict, visuals_cfg: dict, folder: Path, seed: int = 0) -
     # a full-scale sine (rms 1/sqrt 2) corresponds to this sound pressure level
     full_scale_spl = float(pressure_level_db(1 / gain / np.sqrt(2)))
     return dict(cases=entries, bands_hz=results["bands_hz"], full_scale_sine_spl_db=full_scale_spl,
-                duration_s=visuals_cfg["audio_duration"], reference_pressure_pa=REFERENCE_PRESSURE_PA)
+                duration_s=audio_cfg["duration"], reference_pressure_pa=REFERENCE_PRESSURE_PA)

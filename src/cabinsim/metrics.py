@@ -1,4 +1,4 @@
-"""Level arithmetic and single-number ratings (SIL, dB(A))."""
+"""Level arithmetic and single-number ratings: dB(A), SIL, NC, RC Mark II and ISO 532-1 loudness (report 2, Table 9)."""
 from __future__ import annotations
 
 import numpy as np
@@ -9,7 +9,7 @@ SIL_OCTAVES_HZ = (500, 1000, 2000, 4000)
 
 
 def pressure_level_db(p_rms_pa: np.ndarray | float) -> np.ndarray:
-    """Lp = 20 log10(p_rms / p0)   [DOC] EB205 p.18,  p0 = 20 uPa."""
+    """Lp = 20 log10(p_rms / p0),  p0 = 20 uPa   [LIT] ISO 1683."""
     return 20 * np.log10(np.asarray(p_rms_pa, float) / REFERENCE_PRESSURE_PA)
 
 
@@ -19,13 +19,19 @@ def mean_square_from_level(level_db: np.ndarray | float) -> np.ndarray:
 
 
 def power_level_db(power_w: np.ndarray | float) -> np.ndarray:
-    """Lw = 10 log10(W / 1 pW)   [DOC] EB205 p.18."""
+    """Lw = 10 log10(W / 1 pW)   [LIT] ISO 1683."""
     return 10 * np.log10(np.asarray(power_w, float) / REFERENCE_POWER_W)
 
 
 def db_sum(levels_db: np.ndarray, axis: int | None = None) -> np.ndarray:
-    """Energetic sum L_tot = 10 log10( sum_i 10^(L_i/10) )   [DOC] EB205 p.18."""
+    """Energetic sum L_tot = 10 log10( sum_i 10^(L_i/10) )   [report 2]."""
     return 10 * np.log10(np.sum(10 ** (np.asarray(levels_db, float) / 10), axis=axis))
+
+
+def exact_band_centres(nominal_hz: np.ndarray) -> np.ndarray:
+    """Exact 1/3-octave mid-band frequencies 1000 * 10^(n/10) for nominal centres (base ten)   [LIT] IEC 61260-1:2014."""
+    n = np.round(10 * np.log10(np.asarray(nominal_hz, float) / 1000.0))
+    return 1000.0 * 10 ** (n / 10)
 
 
 def band_edges_hz(centres_hz: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -61,16 +67,9 @@ def third_octaves_to_octaves(centres_hz: np.ndarray, levels_db: np.ndarray,
 
 
 def speech_interference_level(centres_hz: np.ndarray, levels_db: np.ndarray) -> float:
-    """SIL = (L500 + L1000 + L2000 + L4000) / 4, octave levels   [DOC] EB205 p.18, [LIT] ANSI S3.14."""
+    """SIL = (L500 + L1000 + L2000 + L4000) / 4, octave levels   [LIT] ISO 9921, ANSI S3.14 (report 2)."""
     octaves = third_octaves_to_octaves(centres_hz, levels_db)
     return float(np.mean([octaves[f] for f in SIL_OCTAVES_HZ]))
-
-
-def speech_interference_level_3(centres_hz: np.ndarray, levels_db: np.ndarray) -> float:
-    """SIL3 = (L1000 + L2000 + L4000) / 3, octave levels   [LIT] ANSI S3.14; the aircraft-cabin convention
-    (e.g. HAW Hamburg / Airbus VIP targets 50-55 dB SIL3). Usually 1-3 dB below the 4-band SIL in cabins."""
-    octaves = third_octaves_to_octaves(centres_hz, levels_db, (1000, 2000, 4000))
-    return float(np.mean([octaves[f] for f in (1000, 2000, 4000)]))
 
 
 def a_weighted_level(centres_hz: np.ndarray, levels_db: np.ndarray) -> float:
@@ -123,10 +122,15 @@ def noise_criterion(centres_hz: np.ndarray, levels_db: np.ndarray) -> dict:
                 nc_continuous=float(continuous[worst]))
 
 
-def room_criterion_mark2(centres_hz: np.ndarray, levels_db: np.ndarray) -> dict:
-    """RC Mark II (ANSI/ASA S12.2): RC = mean(L500, L1k, L2k); reference line -5 dB/octave through RC at 1 kHz.
-    Any octave <= 500 Hz more than 5 dB above it -> 'R' (rumble); any octave >= 1 kHz more than 3 dB
-    above it -> 'H' (hiss); else 'N' (neutral).   [LIT]"""
+def room_criterion(centres_hz: np.ndarray, levels_db: np.ndarray) -> dict:
+    """Room criterion RC with an R / H / N tag, as used in the report (Table 9, section 6.3).   [LIT]
+
+    RC = mean(L500, L1000, L2000); reference line -5 dB/octave through RC at 1 kHz.
+    R (rumble): an octave at or below 500 Hz more than 5 dB above the line; H (hiss): an octave at or above
+    1 kHz more than 3 dB above it; otherwise N (neutral). These are the tag rules of the original RC method
+    (Blazier 1981), which the report states in 6.3 ("the 63 Hz octave stands about 6 dB above the reference").
+    RC Mark II (ANSI/ASA S12.2) rates the spectral balance with a quality-assessment index instead.
+    """
     octaves = octave_levels(centres_hz, levels_db)
     freqs = np.array([f for f, v in octaves.items() if np.isfinite(v)], float)
     values = np.array([v for v in octaves.values() if np.isfinite(v)])
@@ -140,12 +144,13 @@ ISO532_THIRDS_HZ = (25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400,
                     1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500)
 
 
-def loudness_sone(centres_hz: np.ndarray, levels_db: np.ndarray, field: str = "diffuse") -> float:
+def loudness_sone(centres_hz: np.ndarray, levels_db: np.ndarray, field: str = "free") -> float:
     """Stationary loudness N [sone] after ISO 532-1 (Zwicker), via the `mosqito` package.   [LIT]
 
-    Needs 1/3-octave levels 25 Hz ... 12.5 kHz; bands outside the model's range are set to -60 dB,
-    so the value is a slight under-estimate when much energy lies below 50 Hz or above 5 kHz.
-    Returns NaN when mosqito is not installed (pip install mosqito).
+    ISO 532-1 takes 1/3-octave levels 25 Hz ... 12.5 kHz; bands outside the model's range are set to
+    -60 dB. For broadband spectra (all bands filled, as in a cabin) this equals mosqito's time-signal route;
+    for a single pure tone the time-signal route is higher because real band filters leak into the
+    neighbouring bands. Returns NaN when mosqito is not installed.
     """
     try:
         from mosqito.sq_metrics.loudness.loudness_zwst._main_loudness import _main_loudness

@@ -1,8 +1,12 @@
 """Load the YAML configuration into plain Python values and keep a record of every source tag.
 
-Each YAML number is written as ``{value, unit, source, note, verify}``. The loader returns the
-bare ``value`` to the physics code and stores the rest in a list of :class:`ParamRecord`,
-which the assumption register (``python -m cabinsim.assumptions``) prints.
+Each YAML number is written as ``{value, unit, source, note}``. The loader returns the bare
+``value`` to the model and keeps the rest in a list of :class:`ParamRecord`, which the
+assumption register (``python -m cabinsim.assumptions``) prints.
+
+Source tags: TASK (given in the LHT task description), LIT (literature, source in the note),
+ASM (assumption, with the report's AS-n number where there is one), FIT (fitted to the report's
+own tables because its text does not give the value).
 """
 from __future__ import annotations
 
@@ -14,9 +18,8 @@ from typing import Any
 import yaml
 
 DEFAULT_CONFIG_DIR = Path(__file__).parent / "config"
-SECTIONS = ("flight", "engine", "fuselage", "cabin", "materials", "solutions",
-            "piezo", "tbl", "bridge", "active", "numerics", "visuals")
-VALID_SOURCES = ("DOC", "LIT", "ASM")
+SECTIONS = ("flight", "engine", "compartment", "materials", "solutions", "model", "audio")
+VALID_SOURCES = ("TASK", "LIT", "ASM", "FIT")
 
 
 @dataclass(frozen=True)
@@ -27,7 +30,6 @@ class ParamRecord:
     unit: str
     source: str
     note: str
-    verify: str | None
 
 
 @dataclass
@@ -35,16 +37,11 @@ class Params:
     """All configuration sections as nested dicts of plain values."""
     flight: dict
     engine: dict
-    fuselage: dict
-    cabin: dict
+    compartment: dict
     materials: dict
     solutions: dict
-    piezo: dict
-    tbl: dict
-    bridge: dict
-    active: dict
-    numerics: dict
-    visuals: dict
+    model: dict
+    audio: dict
     records: list[ParamRecord] = field(default_factory=list)
 
     def copy(self) -> "Params":
@@ -62,8 +59,7 @@ def _strip_tags(node: Any, path: str, records: list[ParamRecord]) -> Any:
         if source not in VALID_SOURCES:
             raise ValueError(f"{path}: source must be one of {VALID_SOURCES}, got {source!r}")
         records.append(ParamRecord(path=path, value=node["value"], unit=str(node.get("unit", "")),
-                                   source=source, note=str(node.get("note", "")),
-                                   verify=node.get("verify")))
+                                   source=source, note=str(node.get("note", ""))))
         return node["value"]
     if isinstance(node, dict):
         return {key: _strip_tags(child, f"{path}.{key}", records) for key, child in node.items()}

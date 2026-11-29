@@ -1,8 +1,7 @@
-/* Navigation bar shared by all demo pages; marks the current page as active. */
+/* Navigation bar shared by the demo pages; marks the current page as active. */
 (function () {
   "use strict";
-  var pages = [["index.html", "Overview"], ["listen.html", "Listen"], ["fdtd.html", "Cross-section waves"],
-               ["quiet_zone.html", "Quiet zone"], ["bay.html", "Skin bay"], ["heatmap.html", "3D heat map"]];
+  var pages = [["index.html", "Overview"], ["listen.html", "Listen"]];
   var here = location.pathname.split("/").pop() || "index.html";
   var nav = document.querySelector("header.top nav");
   if (!nav) return;

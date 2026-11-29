@@ -1,69 +1,45 @@
-# Material database. Add a new material by copying a block and changing the numbers.
-# Solutions (solutions.yaml) refer to materials by their key.
+# Sidewall data: CFRP skin, fuselage, cavity and the treatment layers (report sections 3.4 and 5,
+# Tables 6 and 8). Add a new material by adding a block under `treatments` and listing its key in a
+# solution (solutions.yaml).
 
-# Isotropic (or quasi-isotropic) solids: E, density, Poisson ratio, loss factor.
-solids:
-  CFRP_QI:
-    youngs_modulus: {value: 60.0e+9, unit: Pa, source: ASM, note: "Quasi-isotropic carbon/epoxy laminate; 45-60 GPa is the usual range. 60 GPa with t = 4 mm reproduces f11 = 335 Hz from the archive", verify: "Are the CFRP laminate values really the ones in the report?"}
-    density: {value: 1570.0, unit: kg/m^3, source: DOC, note: "Report AS-6: 1 570 kg/m^3 (m'' = 6.28 kg/m^2 at 4 mm)"}
-    poisson_ratio: {value: 0.30, unit: "-", source: LIT, note: "Quasi-isotropic laminate"}
-    loss_factor: {value: 0.010, unit: "-", source: LIT, note: "Undamped CFRP skin, typical 0.005-0.015"}
-  PMMA_stretched:
-    youngs_modulus: {value: 3.3e+9, unit: Pa, source: LIT, note: "Stretched acrylic (MIL-PRF-25690) for cabin window panes, 3.1-3.5 GPa"}
-    density: {value: 1190.0, unit: kg/m^3, source: LIT, note: "PMMA"}
-    poisson_ratio: {value: 0.37, unit: "-", source: LIT, note: "PMMA"}
-    loss_factor: {value: 0.04, unit: "-", source: LIT, note: "PMMA at room temperature, 0.03-0.06"}
-  Al2024:
-    youngs_modulus: {value: 73.1e+9, unit: Pa, source: LIT, note: "Aluminium 2024-T3"}
-    density: {value: 2780.0, unit: kg/m^3, source: LIT, note: "Aluminium 2024-T3"}
-    poisson_ratio: {value: 0.33, unit: "-", source: LIT, note: "Aluminium 2024-T3"}
-    loss_factor: {value: 0.002, unit: "-", source: LIT, note: "Bare aluminium skin"}
+skin:
+  thickness: {value: 0.004, unit: m, source: ASM, note: "Report AS-6: representative CFRP laminate, 4 mm"}
+  density: {value: 1570.0, unit: kg/m^3, source: ASM, note: "Report AS-6: m'' = 1570 x 0.004 = 6.28 kg/m^2"}
+  youngs_modulus: {value: 60.0e+9, unit: Pa, source: ASM, note: "Report 3.4: quasi-isotropic modulus, used for the ring frequency and the bay mode"}
+  youngs_modulus_range: {value: [50.0e+9, 70.0e+9], unit: Pa, source: ASM, note: "Report 3.4: hoop and axial moduli of the orthotropic laminate; they set the coincidence band"}
+  poisson_ratio: {value: 0.30, unit: "-", source: LIT, note: "Carbon/epoxy laminate"}
 
-# Ready-made panels given directly by surface mass and bending stiffness.
-panels:
-  honeycomb_trim:
-    surface_mass: {value: 1.0, unit: kg/m^2, source: DOC, note: "Report Table 6: Nomex honeycomb trim panel 1.00 kg/m^2 (with the 1.0 kg/m^2 septum: 2.0, AS-7)"}
-    bending_stiffness: {value: 400.0, unit: N*m, source: ASM, note: "Sandwich D = E_f t_f h^2 / (2 (1 - nu^2)), order 250-500 N m"}
-    loss_factor: {value: 0.02, unit: "-", source: ASM, note: "Honeycomb sandwich"}
-    thickness: {value: 0.010, unit: m, source: ASM, note: "Total panel thickness"}
-  limp_septum:
-    surface_mass: {value: 1.0, unit: kg/m^2, source: ASM, note: "Mass-loaded vinyl septum; surface mass is set per solution"}
-    bending_stiffness: {value: 1.0e-3, unit: N*m, source: ASM, note: "Practically limp"}
-    loss_factor: {value: 0.10, unit: "-", source: ASM, note: "Viscoelastic vinyl"}
-    thickness: {value: 0.0005, unit: m, source: ASM, note: "Nominal"}
+fuselage:
+  radius: {value: 2.885, unit: m, source: LIT, note: "Half of the Boeing 787 fuselage external width 5.77 m"}
+  frame_pitch: {value: 0.533, unit: m, source: ASM, note: "Report 3.4. No public 787 value found"}
+  stringer_pitch: {value: 0.200, unit: m, source: ASM, note: "Report 3.4. No public 787 value found"}
 
-# Fibrous blankets: Delany-Bazley-Miki equivalent fluid needs flow resistivity.
-porous:
-  Microlite_AA_0.42pcf:
-    flow_resistivity: {value: 12000.0, unit: Pa*s/m^2, source: ASM, note: "Bies-Hansen fibre formula gives 12-26 kPa s/m^2 for 1.5-2 um glass fibres at 6.7 kg/m^3"}
-    density: {value: 6.7, unit: kg/m^3, source: LIT, note: "0.42 lb/ft^3 = 6.7 kg/m^3"}
-  Microlite_AA_0.60pcf:
-    flow_resistivity: {value: 20000.0, unit: Pa*s/m^2, source: ASM, note: "Scaled from 0.42 pcf with sigma ~ density^1.53 (Bies-Hansen)"}
-    density: {value: 9.6, unit: kg/m^3, source: LIT, note: "0.60 lb/ft^3 = 9.6 kg/m^3"}
+cavity_depth: {value: 0.125, unit: m, source: ASM, note: "Report AS-7: skin-to-trim cavity 125 mm"}
 
-# Viscoelastic damping cores for constrained-layer damping (CLD, cabinsim/cld.py, RKU model).
-# Values at the skin's cruise temperature: the damping tape is bonded to the skin, which runs at
-# about -20...0 C in cruise. G(f) = shear_modulus * (f / reference_frequency)^stiffening_exponent.
-viscoelastic:
-  VEM_low_temp:
-    shear_modulus: {value: 2.0e+6, unit: Pa, source: ASM, note: "Storage shear modulus at 1 kHz for a VEM chosen for -20...0 C (low-temperature acrylic grade)", verify: "Take G' from the datasheet at the skin's cruise temperature; a room-temperature VEM is 10-100x stiffer there and damps much less"}
-    loss_factor: {value: 1.0, unit: "-", source: ASM, note: "Material loss factor beta near the transition peak (0.8-1.2 typical)"}
-    density: {value: 1000.0, unit: kg/m^3, source: LIT, note: "Acrylic VEM 950-1100 kg/m^3"}
-    reference_frequency: {value: 1000.0, unit: Hz, source: ASM, note: "Frequency at which shear_modulus is given"}
-    stiffening_exponent: {value: 0.3, unit: "-", source: ASM, note: "Slope of log G' vs log f in the transition region (0.2-0.5)"}
-  VEM_room_temp:
-    shear_modulus: {value: 0.5e+6, unit: Pa, source: ASM, note: "Same kind of VEM at +20 C (ground test condition)"}
-    loss_factor: {value: 1.0, unit: "-", source: ASM, note: "Material loss factor beta"}
-    density: {value: 1000.0, unit: kg/m^3, source: LIT, note: "Acrylic VEM"}
-    reference_frequency: {value: 1000.0, unit: Hz, source: ASM, note: "Frequency at which shear_modulus is given"}
-    stiffening_exponent: {value: 0.3, unit: "-", source: ASM, note: "Slope of log G' vs log f"}
-
-# Piezoceramic for shunt patches and trim actuators (datasheet constants).
-piezo:
-  PZT5A:
-    youngs_modulus: {value: 61.0e+9, unit: Pa, source: LIT, note: "1/s11^E, PZT-5A datasheet"}
-    density: {value: 7750.0, unit: kg/m^3, source: LIT, note: "PZT-5A datasheet"}
-    poisson_ratio: {value: 0.35, unit: "-", source: LIT, note: "-s12^E/s11^E, PZT-5A datasheet"}
-    d31: {value: -171.0e-12, unit: C/N, source: LIT, note: "PZT-5A datasheet"}
-    relative_permittivity_free: {value: 1700.0, unit: "-", source: LIT, note: "eps33^T / eps0, PZT-5A datasheet"}
-    loss_factor: {value: 0.005, unit: "-", source: LIT, note: "Mechanical loss of PZT-5A"}
+# Treatment layers: surface mass and where the mass sits in the double wall.
+#   skin   bonded to the skin, moves with it: part of the outer leaf m1
+#   inner  the inner leaf m2 of the double wall
+#   cavity fills the cavity (absorbent); not a leaf
+#   device resonant devices (metamaterial cells, inertial actuators). Their acoustic effect is the gain
+#          in model.yaml (report AS-10); their mass counts in the mass budget only
+treatments:
+  cld:
+    label: "Constrained-layer damping, 25 % coverage"
+    surface_mass: {value: 0.40, unit: kg/m^2, source: ASM, note: "Report Table 8"}
+    leaf: skin
+  blanket:
+    label: "Fibreglass blanket, Microlite AA 0.42 pcf, 2 x 25.4 mm"
+    surface_mass: {value: 0.34, unit: kg/m^2, source: LIT, note: "Report Table 6, Johns Manville data sheet [17]: 6.7 kg/m^3 x 50.8 mm"}
+    leaf: cavity
+  trim_with_septum:
+    label: "Nomex honeycomb trim panel with bonded limp septum"
+    surface_mass: {value: 2.00, unit: kg/m^2, source: ASM, note: "Report AS-7 and Table 6: trim panel 1.0 + septum 1.0"}
+    leaf: inner
+  amm_mpp:
+    label: "Membrane acoustic metamaterial + micro-perforated layer"
+    surface_mass: {value: 1.00, unit: kg/m^2, source: ASM, note: "Report Table 8"}
+    leaf: device
+  active_trim:
+    label: "Active trim actuators and electronics"
+    surface_mass: {value: 0.30, unit: kg/m^2, source: ASM, note: "Report Table 8"}
+    leaf: device

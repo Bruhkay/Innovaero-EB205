@@ -1,63 +1,83 @@
-"""Command line entry point:  python -m cabinsim.run [--fast] [--plots] [--out out] [--config-dir DIR]
+"""Command line:  python -m cabinsim.run [--as-submitted] [--plots] [--out out] [--config-dir DIR]
 
-Runs the whole model and writes out/results.json, out/spectra.csv and out/summary.csv
-(and PNG figures in out/figures with --plots).
+Runs the report model for every variant, prints the report's tables (4, 5, 8, 9) with the corrections,
+and writes out/results.json, out/spectra.csv and out/summary.csv (PNG figures with --plots).
 """
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 
-from .export import summary_rows, write_figures, write_json, write_spectra_csv, write_summary_csv
+from .export import write_figures, write_json, write_spectra_csv, write_summary_csv
+from .model import CORRECTIONS, run
 from .params import load_params
-from .pipeline import run
-from .scenario import apply_scenario
 
 
-def print_summary(results: dict) -> None:
-    print()
-    print("Head = passenger's head position (window seat, engine side). ANC columns: SIL / dB(A) at the head.")
-    print(f"{'solution':<16}{'head SIL':>9}{'SIL3':>6}{'win %':>6}{'head dB(A)':>11}{'sone':>6}{'NC':>5}{'RC':>7}{'room SIL':>9}{'+kg/m2':>8}"
-          f"{'+kg section':>12}{'tonal ANC':>14}{'tonal+bb ANC':>15}")
-    for row in summary_rows(results):
-        tonal = both = f"{'-':>14}"
-        if "head_sil_with_anc_db" in row:
-            tonal = f"{row['head_sil_with_anc_db']:8.1f} /{row['head_dba_with_anc']:5.1f}"
-            both = f"{row['head_sil_with_anc_broadband_db']:9.1f} /{row['head_dba_with_anc_broadband']:5.1f}"
-        rc = f"{row['head_rc']}({row['head_rc_tag']})"
-        print(f"{row['solution']:<16}{row['head_sil_db']:9.1f}{row['head_sil3_db']:6.1f}{100 * row['head_window_share']:6.0f}{row['head_dba']:11.1f}{row['head_sone']:6.1f}"
-              f"{str(row['head_nc']):>5}{rc:>7}{row['room_sil_db']:9.1f}"
-              f"{row['added_mass_kg_m2']:8.2f}{row['added_mass_section_kg']:12.0f}{tonal}{both}")
-    for name, solution in results["solutions"].items():
-        anc = solution.get("active_trim_result")
-        if anc is None:
-            continue
-        tones = ", ".join(f"{f:.0f} Hz {a:.1f} dB" for f, a in zip(anc["tone_frequencies_hz"], anc["tonal"]["attenuation_zone_db"]))
-        print(f"\n{name} ({anc.get('kind', 'active_trim')}) head-zone tone reduction: {tones}")
-        print(f"{name} max control voltage {anc['max_voltage_rms']:.1f} V rms (limit {anc['voltage_limit_rms']:.0f} V); "
-              f"tonal converged: {anc['tonal']['converged']}, broadband converged: {anc['broadband']['converged']}")
-    print(f"\nruntime {results['meta']['runtime_s']:.0f} s")
+def _nc(value) -> str:
+    return f"{value}" if isinstance(value, str) else f"NC-{value}"
+
+
+def print_report(results: dict) -> None:
+    g, s, cf = results["geometry"], results["source"], results["closed_form"]
+    flags = results["meta"]["corrections"]
+    print("\nCorrections to the report:", ", ".join(f"{k} {'on' if v else 'off'}" for k, v in flags.items()))
+
+    print(f"\nGeometry (report Table 4)  source {s['position_m']} m, outer shell = {g['dominant']}")
+    print(f"{'face':<28}{'r [m]':>7}{'theta':>7}{'S [m2]':>8}{'S cos':>7}{'share':>7}")
+    for face in g["faces"]:
+        print(f"{face['name']:<28}{face['distance_m']:7.2f}{face['incidence_deg']:7.1f}{face['area_m2']:8.1f}"
+              f"{face['projected_area_m2']:7.2f}{100 * face['share']:6.1f}%")
+    print(f"carrying every lit face would add {g['all_faces_delta_db']:.1f} dB (only the outer shell is carried)")
+
+    print(f"\nSource: W = {s['acoustic_power_w']:.0f} W, Lw = {s['sound_power_level_db']:.1f} dB re 1 pW, "
+          f"BPF {s['bpf_hz']:.0f} Hz, incident on the shell {s['incident_total_db']:.1f} dB")
+    print(f"Skin: f_r {cf['ring_frequency_hz']:.0f} Hz, critical band {cf['critical_band_hz'][0]:.0f}-"
+          f"{cf['critical_band_hz'][1]:.0f} Hz, bay f11 {cf['bay_f11_hz']:.0f} Hz, modal density "
+          f"{cf['modal_density_per_hz']:.2f} /Hz, cavity limit f_l {cf['cavity_limit_hz']:.0f} Hz")
+    print(f"Receiver offset (corrections): {s['receiver_offset_db']:+.2f} dB")
+
+    t = results["octave_table"]
+    first = next(iter(results["solutions"]))
+    print(f"\nOctave levels, {results['solutions'][first]['label']} (report Table 5)")
+    print(f"{'octave [Hz]':<20}" + "".join(f"{f:>7}" for f in t["octaves_hz"]))
+    for key, label in (("incident_db", "incident on shell"), ("tl_db", "TL of the wall"), ("ear_db", "level at the ear")):
+        print(f"{label:<20}" + "".join(f"{v:7.1f}" for v in t[key]))
+
+    print("\nVariants (report Tables 8 and 9). 'report' = the same model with every correction off.")
+    print(f"{'variant':<18}{'pos.':<9}{'dB(A)':>7}{'report':>8}{'SIL':>7}{'report':>8}{'overall':>8}{'sone':>6}"
+          f"{'NC':>8}{'@Hz':>6}{'RC':>8}{'f0 Hz':>7}{'kg/m2':>7}{'kg':>7}{'fuel kg':>8}")
+    for name, sol in results["solutions"].items():
+        for position in ("seated", "reclined"):
+            r, sub = sol[position], results["as_submitted"][name][position]
+            f0 = f"{sol['mass_air_mass_hz']:7.0f}" if sol["mass_air_mass_hz"] else f"{'-':>7}"
+            extra = (f"{f0}{sol['added_kg_m2']:7.2f}{sol['added_kg']:7.1f}"
+                     f"{sol['fuel_kg']:8.0f}" if position == "seated" else "")
+            print(f"{sol['label'] if position == 'seated' else '':<18}{position:<9}{r['dba']:7.1f}{sub['dba']:8.1f}"
+                  f"{r['sil_db']:7.1f}{sub['sil_db']:8.1f}{r['overall_db']:8.1f}{r['loudness_sone']:6.1f}"
+                  f"{_nc(r['nc']):>8}{r['nc_band_hz']:6.0f}{str(r['rc']) + '(' + r['rc_tag'] + ')':>8}{extra}")
+
+    print("\nCorrections ledger: seated dB(A) as each correction is switched on (docs/CORRECTIONS.md)")
+    names = list(results["solutions"])
+    print(f"{'step':<20}" + "".join(f"{results['solutions'][n]['label'][:16]:>18}" for n in names))
+    for step in results["corrections_ledger"]:
+        print(f"{step['step']:<20}" + "".join(f"{step['seated_dba'][n]:18.1f}" for n in names))
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="EB205 cabin noise simulation")
+    parser = argparse.ArgumentParser(description="EB205 VIP compartment noise model (report method with corrections)")
     parser.add_argument("--config-dir", type=Path, default=None, help="folder with the YAML files (default: built-in)")
     parser.add_argument("--out", type=Path, default=Path("out"), help="output folder (default: ./out)")
-    parser.add_argument("--fast", action="store_true", help="coarser numerics and shorter ANC run")
+    parser.add_argument("--as-submitted", action="store_true", help="switch every correction off (the report as submitted)")
     parser.add_argument("--plots", action="store_true", help="also save all figures as PNG in OUT/figures")
-    parser.add_argument("--report-scenario", action="store_true",
-                        help="use the technical report's assumptions: no TBL, one engine, anechoic cabin, ear 1.0 m / 1.2 m")
     args = parser.parse_args(argv)
 
-    scenario = "report" if args.report_scenario else "full"
-    params = apply_scenario(load_params(args.config_dir), scenario)
-    results = run(params, fast=args.fast)
-    results["meta"]["scenario"] = scenario
+    params = load_params(args.config_dir)
+    results = run(params, {name: False for name in CORRECTIONS} if args.as_submitted else None)
     write_json(results, args.out / "results.json")
     write_spectra_csv(results, args.out / "spectra.csv")
     write_summary_csv(results, args.out / "summary.csv")
-    print_summary(results)
-    print(f"written: {args.out / 'results.json'}, spectra.csv, summary.csv")
+    print_report(results)
+    print(f"\nwritten: {args.out / 'results.json'}, spectra.csv, summary.csv")
     if args.plots:
         figures = write_figures(results, args.out / "figures")
         print(f"written: {len(figures)} figures in {args.out / 'figures'}")

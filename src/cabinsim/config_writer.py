@@ -2,7 +2,7 @@
 
 Values that still equal the source configuration keep their original tag and note. A value that
 was changed (e.g. in the Streamlit app) is re-tagged ASM with "[changed in app]" in its note, and a
-new number is written as ASM "[added in app]". Solutions are written fully resolved (no `extends`),
+new number is written as ASM "[added in app]" (for example the data of a new material received on site). Solutions are written fully resolved (no `extends`),
 so every solution block stands on its own. YAML comments are not preserved.
 """
 from __future__ import annotations
