@@ -33,14 +33,14 @@ def test_exports(results):
     data = json.loads(json_text(results))
     assert set(data["solutions"]) == set(results["solutions"])
     assert spectra_csv_text(results).splitlines()[0].startswith("band_hz,incident_db,V0_bare_tl_db")
-    assert len(summary_csv_text(results).splitlines()) == 1 + 2 * len(results["solutions"])
+    assert len(summary_csv_text(results).splitlines()) == 1 + len(results["solutions"])
     assert set(build_demo_data(results)["summary"]) == set(results["solutions"])
 
 
 def test_all_figures(results):
     import matplotlib.pyplot as plt
     figures = plots.all_figures(json.loads(json_text(results)))        # also works on a JSON round trip
-    assert len(figures) == 8
+    assert len(figures) == 7
     for figure in figures.values():
         plt.close(figure)
 

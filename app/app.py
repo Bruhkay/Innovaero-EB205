@@ -72,7 +72,7 @@ with st.expander("Inputs: corrections, source, sidewall and materials", expanded
         st.markdown("**Sidewall method**")
         model = params.model
         for key, label in (("flanking_cap", "Flanking limit (dB)"), ("amm_gain", "Metamaterial gain (dB)"),
-                           ("anc_gain", "Active trim gain (dB)"), ("reclined_offset", "Reclined offset (dB)")):
+                           ("anc_gain", "Active trim gain (dB)")):
             model[key] = st.number_input(label, value=float(model[key]), help=tag_help(params, f"model.{key}"))
         params.materials["cavity_depth"] = st.number_input("Cavity depth (m)", value=float(params.materials["cavity_depth"]),
                                                            step=0.005, format="%.3f",
@@ -89,6 +89,17 @@ with st.expander("Inputs: corrections, source, sidewall and materials", expanded
     params.materials["treatments"] = {str(row.key): dict(label=str(row.label), surface_mass=float(row.surface_mass),
                                                          leaf=str(row.leaf))
                                       for row in edited.itertuples() if isinstance(row.key, str) and row.key}
+    st.markdown("**Ear positions** [x, y, z] in m (y = distance from the window wall); used by the reclined "
+                "comparison only")
+    ear_columns = st.columns(6)
+    for offset, (key, label) in enumerate((("ear_seated", "seated"), ("ear_reclined", "lying"))):
+        position = list(params.compartment[key])
+        for i, axis in enumerate("xyz"):
+            with ear_columns[3 * offset + i]:
+                position[i] = st.number_input(f"{label} {axis}", value=float(position[i]), step=0.05, format="%.2f",
+                                              min_value=0.01 if axis == "y" else None,
+                                              help=tag_help(params, f"compartment.{key}"))
+        params.compartment[key] = position
     st.markdown("**Layers of each variant**")
     columns = st.columns(len(params.solutions))
     for column, (name, solution) in zip(columns, params.solutions.items()):
@@ -101,22 +112,22 @@ results = run(params)
 colors = plots.solution_colors(results)
 
 # ================================================================== results
-st.subheader("Results at the passenger's ear")
+st.subheader("Results at the seated passenger's ear")
 rows = pd.DataFrame(summary_rows(results))
-st.dataframe(rows[["label", "position", "dba", "dba_as_submitted", "sil_db", "sil_db_as_submitted", "overall_db",
+rows["nc"] = rows["nc"].astype(str)  # NC is a number or ">70"; one type for the table
+st.dataframe(rows[["label", "dba", "dba_as_submitted", "sil_db", "sil_db_as_submitted", "overall_db",
                    "loudness_sone", "nc", "nc_band_hz", "rc", "rc_tag", "added_mass_kg_m2", "added_mass_kg",
                    "fuel_kg"]].round(2), hide_index=True, width="stretch")
 st.caption("dba_as_submitted / sil_db_as_submitted: the same model with every correction off (the report).")
 
-tabs = st.tabs(["Spectra", "Transmission loss", "NC curves", "Ratings", "Corrections", "Geometry", "Listen", "Files"])
+tabs = st.tabs(["Spectra", "Transmission loss", "NC curves", "Ratings", "Corrections", "Reclined (A5)", "Geometry",
+                "Listen", "Files"])
 with tabs[0]:
-    position = st.radio("Position", ["seated", "reclined"], horizontal=True, key="spectra_position")
-    show(plots.spectra_figure(results, position, colors=colors), f"spectra_{position}")
+    show(plots.spectra_figure(results, colors=colors), "spectra")
 with tabs[1]:
     show(plots.transmission_loss_figure(results, colors=colors), "transmission_loss")
 with tabs[2]:
-    position = st.radio("Position", ["seated", "reclined"], horizontal=True, key="nc_position")
-    show(plots.nc_figure(results, position, colors=colors), f"nc_{position}")
+    show(plots.nc_figure(results, colors=colors), "nc")
 with tabs[3]:
     show(plots.ratings_figure(results, colors=colors), "ratings")
 with tabs[4]:
@@ -125,9 +136,20 @@ with tabs[4]:
                            for s in results["corrections_ledger"]])
     st.dataframe(ledger.round(1), hide_index=True)
 with tabs[5]:
+    reclined = results["reclined"]
+    st.caption("Task A5: the passenger lying down. The level change from the seated to the lying ear is computed for "
+               "the finite window wall (Rayleigh integral, energy limit at high frequency) and added to each "
+               "variant's seated spectrum. The report assumed +2 dB (AS-9).")
+    st.dataframe(pd.DataFrame([dict(variant=results["solutions"][n]["label"], seated_dba=results["solutions"][n]["seated"]["dba"],
+                                    lying_dba=r["dba"], change_db=r["dba"] - results["solutions"][n]["seated"]["dba"],
+                                    lying_sil_db=r["sil_db"], seated_nc=str(results["solutions"][n]["seated"]["nc"]),
+                                    lying_nc=str(r["nc"]))
+                               for n, r in reclined["solutions"].items()]).round(1), hide_index=True)
+    show(plots.reclined_figure(results), "reclined")
+with tabs[6]:
     show(plots.geometry_figure(results), "geometry")
     st.dataframe(pd.DataFrame(results["geometry"]["faces"]).round(3), hide_index=True)
-with tabs[6]:
+with tabs[7]:
     st.caption("All files share one gain, so the differences are the model's. Use headphones.")
     if st.button("Make the sound files"):
         cases = synthesise(results, params.audio)
@@ -135,7 +157,7 @@ with tabs[6]:
         for case in cases:
             st.markdown(f"**{case.label}**: {case.dba:.1f} dB(A)")
             st.audio(wav_bytes(case.signal_pa, gain, int(params.audio["sample_rate"])), format="audio/wav")
-with tabs[7]:
+with tabs[8]:
     st.download_button("results.json", json_text(results), "results.json", "application/json")
     st.download_button("spectra.csv", spectra_csv_text(results), "spectra.csv", "text/csv")
     st.download_button("summary.csv", summary_csv_text(results), "summary.csv", "text/csv")

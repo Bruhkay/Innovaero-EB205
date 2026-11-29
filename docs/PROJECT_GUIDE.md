@@ -20,8 +20,9 @@ The model follows the sound in seven steps, separately in each 1/3-octave band f
 | 3 | Engine sound power and its spectrum | `source.py` | 3.2 |
 | 4 | Sound level arriving at the window wall | `source.py` | 3.3 |
 | 5 | Transmission loss (TL) of the wall of each variant | `wall.py`, `model.py` | 3.4, 3.5, 6.1 |
-| 6 | Level at the ear, seated and reclined | `model.py` | 3.5, AS-9, AS-10 |
+| 6 | Level at the seated passenger's ear | `model.py` | 3.5, AS-9, AS-10 |
 | 7 | Single numbers: dB(A), SIL, NC, RC, loudness | `metrics.py` | 2, Table 9 |
+| 8 | The passenger lying down (task A5): level change from the seated to the lying ear | `receiver.py` | 6.4, AS-9 |
 
 ## 2. Coordinates and geometry
 
@@ -92,11 +93,11 @@ Masses are over the 35.0 m² envelope (the materials enclose the whole compartme
 ## 6. Results and corrections
 
 `python -m cabinsim.run` prints the full table. Seated, corrected: V0 70.1, V1 56.8, V2 54.8,
-V3 53.7 dB(A); reclined 2 dB more. As submitted in the report: 67.7, 54.9, 52.7, 51.5 dB(A).
+V3 53.7 dB(A). As submitted in the report: 67.7, 54.9, 52.7, 51.5 dB(A).
 The 2.2 to 2.4 dB difference comes from two terms that the report's receiver equation left out (+4.9 dB
 cabin impedance, −2.5 dB projected area) and from counting the damping layer's mass in the skin.
 All of it is explained in [`CORRECTIONS.md`](CORRECTIONS.md), together with the report numbers that do not
-follow from its own method (for example V1 reclined is NC-60, not NC-55) and the open assumptions.
+follow from its own method (for example V0 is RC 59(R), not 59(N)) and the open assumptions.
 
 ## 7. Changing inputs
 
@@ -131,7 +132,12 @@ assumed to sit in the panel's near field. `python -m cabinsim.assumptions` lists
   coincidence band at 2.3-2.8 kHz, inside the speech range, against about 7.5 kHz for a 1.6 mm aluminium skin.
 - **Why does SIL not change from V1 to V3?** SIL uses only the 500 Hz to 4 kHz octaves, and V2 and V3 work
   below 250 Hz. NC and loudness do show the gain.
-- **Is the compartment good for sleeping?** Reclined V3 is 55.7 dB(A), about 26 dB above the 30 dB(A) WHO
+- **What about the lying position?** The report assumed seated + 2 dB (AS-9). Its wall is an infinite
+  plate, so the level cannot depend on where the head is. We now treat the window wall as the finite
+  3.0 x 2.3 m panel (Rayleigh integral, energy limit above 2 kHz) and compute the change: with the bed along x
+  as in task Figure 1 the lying head is 0.5 dB quieter, because it sees less of the wall. A head 0.8 m from
+  the window wall would give the report's +2 dB. Details in `CORRECTIONS.md`.
+- **Is the compartment good for sleeping?** V3 lying is 53.2 dB(A), about 23 dB above the 30 dB(A) WHO
   value for undisturbed sleep, and what is left is low-frequency rumble and the 690 Hz tone.
 - **How sure are the absolute levels?** The source (acoustic efficiency) is the largest uncertainty: every
   level moves one to one with 10 log10(eta). Differences between variants are much more robust than
@@ -144,6 +150,7 @@ assumed to sit in the panel's near field. `python -m cabinsim.assumptions` lists
 | `src/cabinsim/model.py` | the chain, the corrections, the ledger: start reading here |
 | `src/cabinsim/wall.py` | every wall formula with its report section |
 | `src/cabinsim/geometry.py`, `source.py`, `atmosphere.py` | steps 1 to 4 |
+| `src/cabinsim/receiver.py` | step 8: the lying passenger (finite wall) |
 | `src/cabinsim/metrics.py` | dB(A), SIL, NC, RC, loudness |
 | `tests/test_model.py` | the report reproduction (Tables 5, 8, 9) and the size of each correction |
 | `docs/CORRECTIONS.md` | everything we changed and why |

@@ -86,19 +86,19 @@ def engine_tone(bands_hz: np.ndarray, band_tonal_mean_square_pa2: np.ndarray, to
     return np.sqrt(2 * mean_square) * np.sin(2 * np.pi * frequency * time + rng.uniform(0, 2 * np.pi))
 
 
-def listening_cases(results: dict, position: str = "seated") -> list[tuple[str, str, dict]]:
-    """(key, label, level summary) for every variant at one position."""
-    return [(name, solution["label"], solution[position]) for name, solution in results["solutions"].items()]
+def listening_cases(results: dict) -> list[tuple[str, str, dict]]:
+    """(key, label, level summary at the seated ear) for every variant."""
+    return [(name, solution["label"], solution["seated"]) for name, solution in results["solutions"].items()]
 
 
-def synthesise(results: dict, audio_cfg: dict, seed: int = 0, position: str = "seated") -> list[Auralisation]:
+def synthesise(results: dict, audio_cfg: dict, seed: int = 0) -> list[Auralisation]:
     """Pressure signals at the ear for every variant. The same noise seed is used for every case,
     so the files differ only in their spectra (a fair A/B comparison)."""
     bands = np.asarray(results["bands_hz"], float)
     fs = int(audio_cfg["sample_rate"])
     n_samples = int(round(audio_cfg["duration"] * fs))
     output = []
-    for key, label, levels in listening_cases(results, position):
+    for key, label, levels in listening_cases(results):
         paths = {path: mean_square_from_level(values) for path, values in levels["paths_db"].items()}
         broadband = broadband_noise(bands, paths["broadband"], fs, n_samples, audio_cfg["rolloff"],
                                     np.random.default_rng(seed))

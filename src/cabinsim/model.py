@@ -5,8 +5,9 @@
   3. engine sound power and spectrum         source.engine_spectrum          report 3.2
   4. incident level on the outer shell       source.free_field_level_db      report 3.3
   5. transmission loss of each variant       wall_tl()                       report 3.4, 3.5, 6.1, AS-8, AS-10
-  6. level at the ear, seated and reclined   ear_levels()                    report 3.5, AS-9, AS-10
+  6. level at the seated passenger's ear     ear_levels()                    report 3.5, AS-9, AS-10
   7. ratings                                 rate()                          report 2, Table 9
+  8. reclined (lying) passenger              reclined_case(), receiver.py    task A5, report 6.4
 
 The corrections to the report (model.yaml -> corrections, docs/CORRECTIONS.md) can be switched one by
 one; with all of them off the model gives the submitted report's numbers.
@@ -17,7 +18,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import metrics, wall
+from . import metrics, receiver, wall
 from .atmosphere import FlightCondition, flight_condition
 from .geometry import decomposition
 from .params import Params
@@ -158,13 +159,14 @@ def receiver_offset_db(setup: Setup) -> float:
 
 
 def ear_levels(setup: Setup, tl_db: np.ndarray, active_control: bool) -> dict:
-    """Band levels per path at the ear, seated and reclined   [report 3.5, AS-9, AS-10]"""
+    """Band levels per path at the seated passenger's ear   [report 3.5, AS-9, AS-10]
+
+    The reclined (lying) passenger is computed separately in reclined_case().
+    """
     model = setup.params.model
     reduction = (wall.band_gain_db(setup.bands_hz, model["anc_gain"], model["anc_band"]) if active_control
                  else np.zeros(len(setup.bands_hz)))
-    seated = {path: setup.incident_db[path] + receiver_offset_db(setup) - tl_db - reduction for path in PATHS}
-    reclined = {path: levels + model["reclined_offset"] for path, levels in seated.items()}
-    return dict(seated=seated, reclined=reclined)
+    return {path: setup.incident_db[path] + receiver_offset_db(setup) - tl_db - reduction for path in PATHS}
 
 
 def rate(setup: Setup, paths_db: dict) -> dict:
@@ -187,7 +189,7 @@ def mass_budget(setup: Setup, added_kg_m2: float) -> dict:
 
 
 def evaluate(setup: Setup) -> dict:
-    """Every variant: TL, levels at the ear (seated, reclined), ratings and mass."""
+    """Every variant: TL, levels at the seated ear, ratings and mass."""
     solutions = {}
     for name, solution in setup.params.solutions.items():
         wall_result = wall_tl(setup, solution)
@@ -199,8 +201,35 @@ def evaluate(setup: Setup) -> dict:
             tl_db=np.asarray(wall_result["tl_db"]).tolist(),
             m1_kg_m2=wall_result["m1_kg_m2"], m2_kg_m2=wall_result["m2_kg_m2"],
             mass_air_mass_hz=wall_result["mass_air_mass_hz"], limit_frequency_hz=wall_result["limit_frequency_hz"],
-            seated=rate(setup, ears["seated"]), reclined=rate(setup, ears["reclined"]), **masses)
+            seated=rate(setup, ears), **masses)
     return solutions
+
+
+def reclined_case(setup: Setup, solutions: dict) -> dict:
+    """Task A5: the passenger lying down   [task A5, report 6.4; replaces the report's flat +2 dB of AS-9]
+
+    The level change from the seated to the lying ear is computed for the finite window wall in every band
+    (receiver.py) and added to each variant's seated spectrum.
+    """
+    comp, settings = setup.params.compartment, setup.params.model["receiver"]
+    if comp["outer_shell_face"] != "y0":
+        raise ValueError("the reclined comparison is written for the window wall y0")
+    size = comp["size"]
+    wall_m = (float(size[0]), float(size[2]))
+    seated_ear, reclined_ear = tuple(map(float, comp["ear_seated"])), tuple(map(float, comp["ear_reclined"]))
+    delta = np.asarray(receiver.position_difference_db(
+        tuple(setup.frequencies_hz.tolist()), seated_ear, reclined_ear, wall_m,
+        setup.flight.outside.sound_speed_m_s, setup.flight.cabin.sound_speed_m_s, float(settings["max_incidence"]),
+        int(settings["directions"]), float(settings["rayleigh_up_to"]), float(settings["points_per_wavelength"])))
+    reclined = {}
+    for name, solution in solutions.items():
+        paths = {path: np.asarray(levels) + delta for path, levels in solution["seated"]["paths_db"].items()}
+        reclined[name] = rate(setup, paths)
+    return dict(ear_seated_m=list(seated_ear), ear_reclined_m=list(reclined_ear), delta_db=delta.tolist(),
+                energy_limit_db=receiver.energy_difference_db(seated_ear, reclined_ear, wall_m),
+                solid_angle_seated_sr=receiver.solid_angle(seated_ear, wall_m),
+                solid_angle_reclined_sr=receiver.solid_angle(reclined_ear, wall_m),
+                rayleigh_up_to_hz=float(settings["rayleigh_up_to"]), solutions=reclined)
 
 
 def octave_table(setup: Setup, solution_result: dict) -> dict:
@@ -286,8 +315,8 @@ def run(params: Params, corrections: dict | None = None) -> dict:
         sil_target_db=list(params.compartment["sil_target"]),
         solutions=solutions,
         as_submitted={name: dict(seated=dict(dba=s["seated"]["dba"], sil_db=s["seated"]["sil_db"],
-                                             overall_db=s["seated"]["overall_db"], nc=s["seated"]["nc"]),
-                                 reclined=dict(dba=s["reclined"]["dba"], sil_db=s["reclined"]["sil_db"]))
+                                             overall_db=s["seated"]["overall_db"], nc=s["seated"]["nc"]))
                       for name, s in submitted.items()},
         corrections_ledger=ledger,
+        reclined=reclined_case(setup, solutions),
     )

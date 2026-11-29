@@ -43,24 +43,32 @@ def print_report(results: dict) -> None:
     for key, label in (("incident_db", "incident on shell"), ("tl_db", "TL of the wall"), ("ear_db", "level at the ear")):
         print(f"{label:<20}" + "".join(f"{v:7.1f}" for v in t[key]))
 
-    print("\nVariants (report Tables 8 and 9). 'report' = the same model with every correction off.")
-    print(f"{'variant':<18}{'pos.':<9}{'dB(A)':>7}{'report':>8}{'SIL':>7}{'report':>8}{'overall':>8}{'sone':>6}"
+    print("\nVariants at the seated ear (report Tables 8 and 9). 'report' = the same model with every correction off.")
+    print(f"{'variant':<18}{'dB(A)':>7}{'report':>8}{'SIL':>7}{'report':>8}{'overall':>8}{'sone':>6}"
           f"{'NC':>8}{'@Hz':>6}{'RC':>8}{'f0 Hz':>7}{'kg/m2':>7}{'kg':>7}{'fuel kg':>8}")
     for name, sol in results["solutions"].items():
-        for position in ("seated", "reclined"):
-            r, sub = sol[position], results["as_submitted"][name][position]
-            f0 = f"{sol['mass_air_mass_hz']:7.0f}" if sol["mass_air_mass_hz"] else f"{'-':>7}"
-            extra = (f"{f0}{sol['added_kg_m2']:7.2f}{sol['added_kg']:7.1f}"
-                     f"{sol['fuel_kg']:8.0f}" if position == "seated" else "")
-            print(f"{sol['label'] if position == 'seated' else '':<18}{position:<9}{r['dba']:7.1f}{sub['dba']:8.1f}"
-                  f"{r['sil_db']:7.1f}{sub['sil_db']:8.1f}{r['overall_db']:8.1f}{r['loudness_sone']:6.1f}"
-                  f"{_nc(r['nc']):>8}{r['nc_band_hz']:6.0f}{str(r['rc']) + '(' + r['rc_tag'] + ')':>8}{extra}")
+        r, sub = sol["seated"], results["as_submitted"][name]["seated"]
+        f0 = f"{sol['mass_air_mass_hz']:7.0f}" if sol["mass_air_mass_hz"] else f"{'-':>7}"
+        print(f"{sol['label']:<18}{r['dba']:7.1f}{sub['dba']:8.1f}"
+              f"{r['sil_db']:7.1f}{sub['sil_db']:8.1f}{r['overall_db']:8.1f}{r['loudness_sone']:6.1f}"
+              f"{_nc(r['nc']):>8}{r['nc_band_hz']:6.0f}{str(r['rc']) + '(' + r['rc_tag'] + ')':>8}"
+              f"{f0}{sol['added_kg_m2']:7.2f}{sol['added_kg']:7.1f}{sol['fuel_kg']:8.0f}")
 
     print("\nCorrections ledger: seated dB(A) as each correction is switched on (docs/CORRECTIONS.md)")
     names = list(results["solutions"])
     print(f"{'step':<20}" + "".join(f"{results['solutions'][n]['label'][:16]:>18}" for n in names))
     for step in results["corrections_ledger"]:
         print(f"{step['step']:<20}" + "".join(f"{step['seated_dba'][n]:18.1f}" for n in names))
+
+    r = results["reclined"]
+    print(f"\nReclined (lying) passenger, task A5: ear {r['ear_seated_m']} -> {r['ear_reclined_m']} m, finite window "
+          f"wall (Rayleigh up to {r['rayleigh_up_to_hz']:.0f} Hz, energy limit {r['energy_limit_db']:+.1f} dB above)")
+    print(f"band change {min(r['delta_db']):+.1f} to {max(r['delta_db']):+.1f} dB (report AS-9 assumed +2 dB)")
+    print(f"{'variant':<18}{'seated':>8}{'lying':>8}{'change':>8}{'SIL lying':>11}{'NC seated':>11}{'NC lying':>10}   dB(A), dB")
+    for name, sol in results["solutions"].items():
+        seated, lying = sol["seated"], r["solutions"][name]
+        print(f"{sol['label']:<18}{seated['dba']:8.1f}{lying['dba']:8.1f}{lying['dba'] - seated['dba']:+8.1f}"
+              f"{lying['sil_db']:11.1f}{_nc(seated['nc']):>11}{_nc(lying['nc']):>10}")
 
 
 def main(argv: list[str] | None = None) -> None:

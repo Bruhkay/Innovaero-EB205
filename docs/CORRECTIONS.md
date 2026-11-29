@@ -50,20 +50,66 @@ m1 = 6.28 kg/m^2 (bare skin). The code counts it as smeared mass: m1 = 6.68 kg/m
 
 ### Result
 
-Seated (reclined in brackets). "Report" = the printed Table 9; "as submitted" = the code with every
+At the seated ear. "Report" = the printed Table 9; "as submitted" = the code with every
 correction off; "corrected" = default.
 
 | Variant | Report dB(A) | As submitted | Corrected dB(A) | Report SIL | Corrected SIL | Corrected NC | Corrected RC |
 |---|---|---|---|---|---|---|---|
-| V0 bare shell | 67.7 | 67.7 (69.7) | **70.1** (72.1) | 54.0 | 56.4 | NC-70 at 500 Hz | 61(R) |
-| V1 conventional | 54.9 (56.9) | 54.8 (56.8) | **56.8** (58.8) | 41.9 | 43.8 | NC-60 at 125 Hz | 47(R) |
-| V2 + AMM | 52.7 | 52.7 (54.7) | **54.8** (56.8) | 41.9 | 43.8 | NC-55 at 500 Hz | 47(N) |
-| V3 + active trim | 51.5 (53.5) | 51.5 (53.5) | **53.7** (55.7) | 41.7 | 43.8 | NC-55 at 500 Hz | 47(N) |
+| V0 bare shell | 67.7 | 67.7 | **70.1** | 54.0 | 56.4 | NC-70 at 500 Hz | 61(R) |
+| V1 conventional | 54.9 | 54.8 | **56.8** | 41.9 | 43.8 | NC-60 at 125 Hz | 47(R) |
+| V2 + AMM | 52.7 | 52.7 | **54.8** | 41.9 | 43.8 | NC-55 at 500 Hz | 47(N) |
+| V3 + active trim | 51.5 | 51.5 | **53.7** | 41.7 | 43.8 | NC-55 at 500 Hz | 47(N) |
 
 What does not change: the ranking of the variants, the reductions between them (V0 to V1 13.3 dB(A), V1 to
 V3 3.1 dB(A)), the mass budget (Table 8) and every conclusion that is based on differences. The corrected
 SIL values (43.8 dB) are still inside the 41-46 dB that completion centres report (report refs. 4, 5) and
-below the 48-52 dB VIP target. Reclined V3 is about 26 dB above the 30 dB(A) sleep value (report: 24 dB).
+below the 48-52 dB VIP target. The corrected V3 (53.7 dB(A)) is about 24 dB above the 30 dB(A) indoor sleep value.
+
+### Reclined passenger (task A5): computed instead of the flat +2 dB
+
+Task A5 asks how the compartment works for a passenger lying down. The report (AS-9, 6.4) adds a flat
++2 dB to the seated level, because "the head comes closer to the outboard wall and lower". Its wall model
+cannot give more: the mass law treats the wall as an infinite plate, whose transmitted field is a plane wave
+with the same level everywhere. The code now treats the window wall as the finite 3.0 x 2.3 m panel it is
+(`src/cabinsim/receiver.py`) and computes the level change from the seated to the lying ear in every band:
+
+- up to 2 kHz, the Rayleigh integral of a baffled plane radiator (Fahy and Gardonio 2007, ch. 3). The wall
+  moves with the forced waves of a diffuse incident field (field incidence up to 78 deg, the assumption
+  behind the report's field-incidence TL), all with the same amplitude (mass-controlled wall);
+- above 2 kHz, the energy limit: the wall radiates as incoherent Lambert elements and the level follows the
+  solid angle the wall subtends at the ear. The Rayleigh result agrees with it within 0.2 dB from 1.6 to 4 kHz.
+
+Only the difference between the two ears is used; the seated level stays as in section 2. The same change
+is applied to every variant, and the active trim is assumed to keep its 7 dB at the lying head (ASM).
+
+Ear positions (ASM, `compartment.yaml`): seated [0.5, 1.4, 1.2] m, read from the head in task Figure 1 at
+seated head height; lying [0.3, 1.4, 0.65] m. Figure 1 shows seat, footrest and ottoman in a row along x, so
+the seat becomes a bed along x: the head moves aft with the backrest and down to the mattress, and its
+distance from the window wall does not change.
+
+| Variant | Seated dB(A) | Lying dB(A) | Change | Seated NC | Lying NC |
+|---|---|---|---|---|---|
+| V0 bare shell | 70.1 | 69.6 | -0.5 | NC-70 | NC-70 |
+| V1 conventional | 56.8 | 56.3 | -0.6 | NC-60 | NC-60 |
+| V2 + AMM | 54.8 | 54.3 | -0.5 | NC-55 | NC-50 |
+| V3 + active trim | 53.7 | 53.2 | -0.5 | NC-55 | NC-50 |
+
+In the Figure 1 layout the lying head is slightly quieter, because it sees less of the wall (it is lower and
+nearer the aft corner). The result depends on where the head is, mainly on its distance from the window wall:
+
+| Lying head | Ear [x, y, z] (m) | Change per band (dB) | Change in dB(A), V0 | V3 lying dB(A) |
+|---|---|---|---|---|
+| bed along x, head aft (default) | [0.3, 1.4, 0.65] | -0.8 to -0.4 | -0.5 | 53.2 |
+| bed along x, head forward | [2.4, 1.4, 0.65] | -0.2 to 0.0 | -0.1 | 53.7 |
+| reclined chair, not flat | [0.2, 1.4, 0.9] | -0.8 to -0.5 | -0.5 | 53.2 |
+| head 1.0 m from the wall | [0.3, 1.0, 0.65] | +0.5 to +1.2 | +1.1 | 54.9 |
+| head 0.8 m from the wall | [0.3, 0.8, 0.65] | +1.3 to +2.2 | +2.1 | 55.8 |
+| head 0.5 m from the wall | [0.3, 0.5, 0.65] | +2.5 to +4.0 | +3.9 | 57.6 |
+
+The report's +2 dB corresponds to a head about 0.8 m from the window wall. For sleep, V3 lying is
+53-56 dB(A) in every case, 23-26 dB above the 30 dB(A) indoor value, so the conclusion of report 6.4 holds.
+Not included: resonant (bay mode) radiation of the panels, the shielding of the seat back, and reflections
+(excluded by the task).
 
 ## 3. Report numbers that do not follow from its own method
 
@@ -71,7 +117,7 @@ These are fixed simply by computing them from the spectra.
 
 | Where | Report says | Computed | Why |
 |---|---|---|---|
-| Table 9, V1 reclined | NC-55 | NC-60 | Reclined = seated + 2 dB (AS-9). V1 seated is NC-55 with only 1.2 dB margin at 125 Hz |
+| AS-9, Table 9 and 6.4, reclined position | seated + 2 dB: V1 56.9 dB(A), NC-55; V3 53.5 dB(A) | as submitted, lying: V1 54.2 dB(A), NC-55; V3 51.0 dB(A) | The +2 dB is a flat assumption; the code computes the change (section 2, "Reclined passenger"). By the report's own rule V1 reclined would also be NC-60, not NC-55 (V1 seated has only 1.2 dB margin at 125 Hz) |
 | Table 9, V3 SIL | 41.7 (V2: 41.9) | equal to V2 | The active trim works at 50-250 Hz; SIL uses the 500 Hz to 4 kHz octaves |
 | Table 9 and section 4, V0 RC | 59(N), "pleasant frequency mix" | 59(R) | By the rule the report itself uses in 6.3, the 500 Hz octave (with the 690 Hz fan tone) is 5.6 dB above the reference line: rumble, not neutral |
 | Table 9, V2 and V3 RC | 45(R) | 44(N) as submitted | No octave at or below 500 Hz is more than 5 dB above the line; the report's own Figure 5 shows the same |
@@ -95,7 +141,10 @@ the rating "RC".
   per source, not an indoor bedroom value.
 - Section 9: "the 63 and 124 Hz residual" should read the 63 and 125 Hz octaves.
 - AS-9 places the ear 1.0 m from the wall. In task Figure 1 the passenger's head is drawn roughly 1.4 m
-  from the window wall. The model has no distance term (see open point O4), so this does not change the result.
+  from the window wall. The seated level has no distance term (open point O4); the ear positions are used
+  only for the reclined comparison, which takes the figure's 1.4 m.
+- Section 6.4 says the reclined head comes closer to the outboard wall. In task Figure 1 the seat is on the
+  aisle side and converts to a bed along x, so the head does not come closer to the window wall.
 
 ## 5. Open points: assumptions that remain
 
@@ -106,7 +155,7 @@ the rating "RC".
 | O3 | Metamaterial: +8 dB over 80-200 Hz "from the metamaterial literature" (AS-10, no specific source). Tuned to f0 = 123 Hz, but its 1.0 kg/m^2 on the trim would move f0 to 106.5 Hz (V3: 103 Hz) | Keeps the report's gain and band (106.5 Hz is still inside 80-200 Hz). Metamaterial and actuator masses count in the mass budget only |
 | O4 | Receiver: the panel's near field is assumed to saturate, so the geometric term 10 log10(S / 2 pi r^2) (+0.4 dB at 1 m by the report's formula) is left out | As the report |
 | O5 | Source: acoustic efficiency 1e-5 and cruise thrust 55 kN have no source (AS-5). Every level moves one to one with 10 log10(eta F) | As the report, tagged ASM |
-| O6 | Flanking limit 48 dB (AS-8), reclined +2 dB (AS-9), fuel 3.5 %/h (5.3), active trim 7 dB over 50-250 Hz (AS-10, inside Misol 2019's measured 6.3-7.7 dB) | As the report |
+| O6 | Flanking limit 48 dB (AS-8), fuel 3.5 %/h (5.3), active trim 7 dB over 50-250 Hz (AS-10, inside Misol 2019's measured 6.3-7.7 dB) | As the report |
 | O7 | Coordinates: +x forward (the passenger in task Figure 1 faces +x), +y inboard from the window wall, +z up; the engine is 10 m aft, 8.5 m outboard, 3.5 m below the floor | Used everywhere (the old code had x positive aft from the fan face) |
 
 ## 6. Changes to the code (29 November 2026)
@@ -118,7 +167,9 @@ Removed, because they are not part of the report's method:
   reverberant cabin, the constrained-layer damping model, the shunted piezo patches, the FxLMS simulations
   (active trim panel and the V3.1 headrest ANC), the FDTD, the heat map, the sensitivity study, the COMSOL
   coupons, the formula checks, and the demo pages that used them;
-- variant V3.1 (headrest ANC). V3 is the active trim panel as in the report.
+- variant V3.1 (headrest ANC). V3 is the active trim panel as in the report;
+- the flat reclined offset (AS-9: seated + 2 dB). The reclined case is now computed (`receiver.py`, section 2)
+  and shown once: a table and one figure, not in every figure.
 
 Why the old "report scenario" gave about 81 dB(A) for V0 instead of 67.7: it only switched off four
 features and kept the transfer-matrix model. Its curved, pressurised skin has membrane resonances between

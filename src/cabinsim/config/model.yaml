@@ -62,11 +62,27 @@ anc_band:
   source: LIT
   note: "Report AS-10. Misol (2019) found no reduction above about 390 Hz"
 
-reclined_offset:
-  value: 2.0
-  unit: dB
-  source: ASM
-  note: "Report AS-9: the reclined or lying head is closer to the wall and lower; level about 2 dB higher"
+receiver:
+  max_incidence:
+    value: 78.0
+    unit: deg
+    source: LIT
+    note: "Field incidence limit for the diffuse incident field of the reclined comparison (Beranek and Ver 1992), the assumption behind the report's field-incidence TL"
+  directions:
+    value: 160
+    unit: "-"
+    source: ASM
+    note: "Number of incident directions averaged in the Rayleigh integral (numerical; 320 changes the result by less than 0.1 dB, 80 by up to 0.25 dB)"
+  rayleigh_up_to:
+    value: 2000.0
+    unit: Hz
+    source: ASM
+    note: "Rayleigh integral up to this band, energy (Lambert, solid angle) limit above; the two agree within 0.2 dB from 1.6 to 4 kHz"
+  points_per_wavelength:
+    value: 6.0
+    unit: "-"
+    source: ASM
+    note: "Wall cells per wavelength in the cabin air (cells at most 5 cm)"
 
 fuel_burn_rate:
   value: 0.035

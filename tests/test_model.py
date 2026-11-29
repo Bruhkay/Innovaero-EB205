@@ -11,7 +11,6 @@ REPORT_TABLE_9 = {          # seated dB(A), overall dB, SIL dB, NC rating
     "V2_amm_mpp": (52.7, 70.7, 41.9, 50),
     "V3_active_trim": (51.5, 69.8, 41.7, 50),
 }
-REPORT_RECLINED_DBA = {"V1_passive": 56.9, "V3_active_trim": 53.5}
 
 
 def test_as_submitted_reproduces_report_table_5(submitted):
@@ -29,8 +28,6 @@ def test_as_submitted_reproduces_report_table_9(submitted, name):
     assert seated["sil_db"] == pytest.approx(sil, abs=0.5)
     if nc is not None:
         assert seated["nc"] == nc
-    if name in REPORT_RECLINED_DBA:
-        assert submitted["solutions"][name]["reclined"]["dba"] == pytest.approx(REPORT_RECLINED_DBA[name], abs=0.2)
 
 
 def test_mass_budget_matches_report_table_8(results):
@@ -74,12 +71,6 @@ def test_ledger_ends_at_the_corrected_result(results):
     assert first["seated_dba"]["V0_bare"] == pytest.approx(results["as_submitted"]["V0_bare"]["seated"]["dba"])
 
 
-def test_reclined_is_seated_plus_the_offset(params, results):
-    for solution in results["solutions"].values():
-        diff = np.asarray(solution["reclined"]["total_db"]) - np.asarray(solution["seated"]["total_db"])
-        assert diff == pytest.approx(params.model["reclined_offset"])
-
-
 def test_active_control_acts_only_in_its_band(params, results):
     bands = np.asarray(results["bands_hz"])
     v2 = np.asarray(results["solutions"]["V2_amm_mpp"]["seated"]["total_db"])
@@ -104,7 +95,6 @@ def test_treated_wall_is_capped_but_never_below_the_skin(params, results):
 
 
 def test_report_table_9_inconsistencies_are_corrected_by_computation(submitted):
-    """Table 9 lists V1 reclined as NC-55 and V0 as RC 59(N); computed from the spectra they are NC-60 and 59(R)."""
-    assert submitted["solutions"]["V1_passive"]["reclined"]["nc"] == 60
+    """Table 9 lists V0 as RC 59(N); computed from the spectrum it is 59(R)."""
     v0 = submitted["solutions"]["V0_bare"]["seated"]
     assert (v0["rc"], v0["rc_tag"]) == (59, "R")

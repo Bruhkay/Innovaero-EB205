@@ -37,3 +37,15 @@ loudness_field:
   unit: "-"
   source: ASM
   note: "Sound field for ISO 532-1 loudness: 'free' because the task states that no reflections are present (report AS-3)"
+
+ear_seated:
+  value: [0.5, 1.4, 1.2]
+  unit: m
+  source: ASM
+  note: "Seated passenger's ear [x, y, z]. x and y read from the head in task Figure 1 (scaled sketch); z = 1.2 m seated head height (report AS-9, ISO 5129). Report AS-9 says 1.0 m from the wall; the figure shows about 1.4 m. Used only for the reclined comparison"
+
+ear_reclined:
+  value: [0.3, 1.4, 0.65]
+  unit: m
+  source: ASM
+  note: "Lying passenger's ear [x, y, z] (task A5). Figure 1 shows seat, footrest and ottoman in a row along x, so the seat becomes a bed along x: the head moves aft with the backrest and down to about 0.45 m mattress + 0.2 m; y stays as seated. Report 6.4 says the head comes closer to the wall, which the figure's layout does not show"

@@ -25,13 +25,12 @@ def json_text(results: dict) -> str:
 
 
 def spectra_table(results: dict) -> dict[str, list[float]]:
-    """Columns: band, level incident on the shell, then TL and the seated / reclined ear level of each variant."""
+    """Columns: band, level incident on the shell, then TL and the seated ear level of each variant."""
     columns: dict[str, list[float]] = {"band_hz": list(results["bands_hz"]),
                                        "incident_db": list(results["source"]["incident_db"])}
     for name, solution in results["solutions"].items():
         columns[f"{name}_tl_db"] = solution["tl_db"]
         columns[f"{name}_seated_db"] = solution["seated"]["total_db"]
-        columns[f"{name}_reclined_db"] = solution["reclined"]["total_db"]
     return columns
 
 
@@ -46,18 +45,17 @@ def spectra_csv_text(results: dict) -> str:
 
 
 def summary_rows(results: dict) -> list[dict]:
-    """One row per variant and position (report Table 9), with the as-submitted values next to them."""
+    """One row per variant at the seated ear (report Table 9), with the as-submitted values next to them."""
     rows = []
     for name, solution in results["solutions"].items():
-        for position in ("seated", "reclined"):
-            r = solution[position]
-            submitted = results["as_submitted"][name][position]
-            rows.append(dict(variant=name, label=solution["label"], position=position, dba=r["dba"],
-                             dba_as_submitted=submitted["dba"], sil_db=r["sil_db"],
-                             sil_db_as_submitted=submitted["sil_db"], overall_db=r["overall_db"],
-                             loudness_sone=r["loudness_sone"], nc=r["nc"], nc_band_hz=r["nc_band_hz"],
-                             rc=r["rc"], rc_tag=r["rc_tag"], added_mass_kg_m2=solution["added_kg_m2"],
-                             added_mass_kg=solution["added_kg"], fuel_kg=solution["fuel_kg"]))
+        r = solution["seated"]
+        submitted = results["as_submitted"][name]["seated"]
+        rows.append(dict(variant=name, label=solution["label"], dba=r["dba"],
+                         dba_as_submitted=submitted["dba"], sil_db=r["sil_db"],
+                         sil_db_as_submitted=submitted["sil_db"], overall_db=r["overall_db"],
+                         loudness_sone=r["loudness_sone"], nc=r["nc"], nc_band_hz=r["nc_band_hz"],
+                         rc=r["rc"], rc_tag=r["rc_tag"], added_mass_kg_m2=solution["added_kg_m2"],
+                         added_mass_kg=solution["added_kg"], fuel_kg=solution["fuel_kg"]))
     return rows
 
 

@@ -20,8 +20,7 @@ def build_demo_data(results: dict) -> dict:
     summary = {}
     for name, s in results["solutions"].items():
         summary[name] = dict(label=s["label"], description=s["description"], added_mass_kg_m2=s["added_kg_m2"],
-                             **{f"{position}_{key}": s[position][key] for position in ("seated", "reclined")
-                                for key in ("dba", "sil_db", "nc", "rc", "rc_tag")},
+                             **{f"seated_{key}": s["seated"][key] for key in ("dba", "sil_db", "nc", "rc", "rc_tag")},
                              submitted_seated_dba=results["as_submitted"][name]["seated"]["dba"])
     return dict(summary=summary, target_sil_db=results["sil_target_db"], corrections=results["meta"]["corrections"])
 

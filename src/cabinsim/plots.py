@@ -161,8 +161,7 @@ def transmission_loss_figure(results: dict, names: list[str] | None = None, colo
 
 
 # ------------------------------------------------------------------ Figure 4: band spectra at the ear
-def spectra_figure(results: dict, position: str = "seated", names: list[str] | None = None,
-                   colors: dict | None = None) -> Figure:
+def spectra_figure(results: dict, names: list[str] | None = None, colors: dict | None = None) -> Figure:
     """Incident level on the shell and the level at the ear of each variant (report Figure 4)."""
     bands = np.asarray(results["bands_hz"])
     colors = colors or solution_colors(results)
@@ -171,18 +170,17 @@ def spectra_figure(results: dict, position: str = "seated", names: list[str] | N
             label=f"incident on the shell ({results['source']['incident_total_db']:.1f} dB)")
     for name in _selected(results, names):
         solution = results["solutions"][name]
-        _line(ax, bands, solution[position]["total_db"], colors[name],
-              f"{solution['label']} ({solution[position]['dba']:.1f} dB(A))")
+        _line(ax, bands, solution["seated"]["total_db"], colors[name],
+              f"{solution['label']} ({solution['seated']['dba']:.1f} dB(A))")
     _band_axis(ax)
     ax.set_ylabel("Band level (dB re 20 µPa)")
-    _title(ax, f"Band spectra at the {position} passenger's ear")
+    _title(ax, "Band spectra at the seated passenger's ear")
     _legend(ax, loc="lower left", fontsize=8.5)
     return fig
 
 
 # ------------------------------------------------------------------ Figure 5: NC curves
-def nc_figure(results: dict, position: str = "seated", names: list[str] | None = None,
-              colors: dict | None = None) -> Figure:
+def nc_figure(results: dict, names: list[str] | None = None, colors: dict | None = None) -> Figure:
     """Octave spectra at the ear over the NC curves (report Figure 5)."""
     colors = colors or solution_colors(results)
     fig, (ax,) = _new_figure(8.5, 4.6)
@@ -193,21 +191,21 @@ def nc_figure(results: dict, position: str = "seated", names: list[str] | None =
                     va="center", color=INK_SECONDARY, fontsize=8, annotation_clip=False)
     for name in _selected(results, names):
         solution = results["solutions"][name]
-        r = solution[position]
+        r = solution["seated"]
         levels = [r["octaves_db"][str(int(f))] for f in octaves]
         nc = r["nc"] if isinstance(r["nc"], str) else f"NC-{r['nc']}"
         _line(ax, octaves, levels, colors[name], f"{solution['label']}: {nc} at {r['nc_band_hz']:g} Hz, "
                                                  f"RC {r['rc']}({r['rc_tag']})")
     _band_axis(ax, "Octave band (Hz)", [63, 125, 250, 500, 1000, 2000, 4000, 8000])
     ax.set_ylabel("Octave level (dB re 20 µPa)")
-    _title(ax, f"Octave spectra on the NC curves, {position}")
+    _title(ax, "Octave spectra on the NC curves, seated")
     _legend(ax, loc="lower left", fontsize=8.5)
     return fig
 
 
 # ------------------------------------------------------------------ Table 9 as bars
 def ratings_figure(results: dict, names: list[str] | None = None, colors: dict | None = None) -> Figure:
-    """dB(A) and SIL of each variant, seated (solid) and reclined (hatched); SIL with the VIP target band."""
+    """dB(A) and SIL of each variant at the seated ear; SIL with the VIP target band."""
     colors = colors or solution_colors(results)
     selected = _selected(results, names)
     fig, axes = _new_figure(9.5, 4.4, ncols=2)
@@ -215,13 +213,11 @@ def ratings_figure(results: dict, names: list[str] | None = None, colors: dict |
         values = []
         for i, name in enumerate(selected):
             solution = results["solutions"][name]
-            for k, (position, hatch) in enumerate((("seated", None), ("reclined", "//"))):
-                value = solution[position][key]
-                values.append(value)
-                x = i + (k - 0.5) * 0.36
-                ax.bar(x, value, width=0.34, color=colors[name], hatch=hatch, edgecolor=SURFACE, linewidth=2)
-                ax.annotate(f"{value:.1f}", (x, value), xytext=(0, 3), textcoords="offset points", ha="center",
-                            color=INK, fontsize=8)
+            value = solution["seated"][key]
+            values.append(value)
+            ax.bar(i, value, width=0.6, color=colors[name], edgecolor=SURFACE, linewidth=2)
+            ax.annotate(f"{value:.1f}", (i, value), xytext=(0, 3), textcoords="offset points", ha="center",
+                        color=INK, fontsize=8)
         if key == "sil_db":
             low, high = results["sil_target_db"]
             ax.axhspan(low, high, color=GRID, zorder=0)
@@ -232,8 +228,6 @@ def ratings_figure(results: dict, names: list[str] | None = None, colors: dict |
         ax.set_ylim(0, max(values) * 1.12)
         ax.grid(axis="x", visible=False)
         _title(ax, title)
-    for ax in axes:
-        ax.set_xlabel("solid = seated, hatched = reclined")
     return fig
 
 
@@ -263,15 +257,39 @@ def corrections_figure(results: dict, names: list[str] | None = None, colors: di
     return fig
 
 
+# ------------------------------------------------------------------ task A5: reclined passenger
+def reclined_figure(results: dict) -> Figure:
+    """Level change from the seated to the lying ear in every band (receiver.py), against the report's +2 dB."""
+    r = results["reclined"]
+    bands = np.asarray(results["bands_hz"])
+    fig, (ax,) = _new_figure(8.5, 3.8)
+    ax.axhline(0.0, color=AXIS, lw=1.0)
+    for level, text in ((2.0, "report AS-9: +2 dB (assumed)"),
+                        (r["energy_limit_db"], f"energy limit (solid angle): {r['energy_limit_db']:+.1f} dB")):
+        ax.axhline(level, color=REFERENCE, lw=1.0, ls="--")
+        ax.annotate(text, (1.0, level), xycoords=("axes fraction", "data"), xytext=(-4, 4), textcoords="offset points",
+                    ha="right", color=INK_SECONDARY, fontsize=8)
+    ax.plot(bands, r["delta_db"], color=SERIES_COLORS[0], lw=LINE_WIDTH, marker="o", ms=MARKER_SIZE, mec=SURFACE,
+            mew=1.5)
+    ax.axvline(r["rayleigh_up_to_hz"], color=REFERENCE, lw=0.9, ls=":")
+    ax.annotate("Rayleigh integral  |  energy limit", (r["rayleigh_up_to_hz"], -2.8), ha="center", va="bottom",
+                color=INK_SECONDARY, fontsize=8, bbox=dict(boxstyle="square,pad=0.2", fc=SURFACE, ec="none"))
+    _band_axis(ax)
+    ax.set_ylim(-3.0, 3.0)
+    ax.set_ylabel("Lying minus seated (dB)")
+    seated, lying = r["ear_seated_m"], r["ear_reclined_m"]
+    _title(ax, f"Lying vs seated ear, finite window wall (ear {seated} -> {lying} m)")
+    return fig
+
+
 def all_figures(results: dict) -> dict[str, Figure]:
     """Every figure, keyed by a file-friendly name (used by the CLI --plots option)."""
     return {
         "geometry": geometry_figure(results),
         "transmission_loss": transmission_loss_figure(results),
-        "spectra_seated": spectra_figure(results, "seated"),
-        "spectra_reclined": spectra_figure(results, "reclined"),
-        "nc_seated": nc_figure(results, "seated"),
-        "nc_reclined": nc_figure(results, "reclined"),
+        "spectra": spectra_figure(results),
+        "nc": nc_figure(results),
         "ratings": ratings_figure(results),
         "corrections": corrections_figure(results),
+        "reclined": reclined_figure(results),
     }
