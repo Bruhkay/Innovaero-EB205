@@ -18,7 +18,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
 
-from cabinsim import plots
+from cabinsim import amm, plots
 from cabinsim.auralisation import common_gain, synthesise, wav_bytes
 from cabinsim.config_writer import config_zip_bytes
 from cabinsim.export import json_text, spectra_csv_text, summary_csv_text, summary_rows
@@ -29,7 +29,7 @@ st.set_page_config(page_title="EB205 VIP compartment noise", layout="wide")
 st.markdown("<style>.block-container {max-width: 1280px; padding-top: 2rem;}</style>", unsafe_allow_html=True)
 
 TYPE_NAMES = {"skin_layer": "Layer bonded to the skin", "absorber": "Absorber (blanket) in the cavity",
-              "trim": "Trim panel or septum", "metamaterial": "Metamaterial cells on the trim",
+              "trim": "Trim panel or septum", "metamaterial": "Metamaterial (MAM) layer in the cavity",
               "active": "Active control"}
 # field: (label, factor from SI to the shown unit, step, what it does)
 FIELDS = {
@@ -38,9 +38,15 @@ FIELDS = {
     "thickness": ("Thickness (mm)", 1e3, 1.0, "With the density it gives the mass."),
     "flow_resistivity": ("Flow resistivity (Pa·s/m²)", 1.0, 1000.0,
                          "How strongly the blanket damps the cavity (used in the metamaterial calculation)."),
-    "resonating_share": ("Resonating share (0-1)", 1.0, 0.05, "Part of the mass that moves on the membranes."),
-    "tuning_frequency": ("Tuning frequency (Hz)", 1.0, 5.0, "Where the cells resonate. 125 Hz is V1's weak band."),
-    "loss_factor": ("Loss factor (0-1)", 1.0, 0.01, "Damping of the cells; comes from the membrane material."),
+    "cell_length_x": ("Cell length (mm)", 1e3, 1.0, "Edge of one membrane cell; must stay well below the wavelength."),
+    "cell_length_y": ("Cell width (mm)", 1e3, 1.0, "Other edge of the cell."),
+    "membrane_mass": ("Membrane mass (g/m²)", 1e3, 1.0, "Surface mass of the membrane film."),
+    "prestress": ("Membrane prestress (N/m)", 1.0, 10.0, "Tension of the film; higher = higher peak frequency."),
+    "loss_factor": ("Loss factor (0-1)", 1.0, 0.001, "Damping of the membrane material; higher = lower, wider peak."),
+    "added_mass": ("Added mass per cell (g)", 1e3, 0.1, "The weight at the centre of each cell; heavier = lower peak."),
+    "mass_diameter": ("Added mass diameter (mm)", 1e3, 1.0, "Diameter of that weight; larger = higher, wider peak."),
+    "frame_mass": ("Cell frame (kg/m²)", 1.0, 0.01, "Mass of the frame holding the cells (counts in the mass only)."),
+    "distance_from_trim": ("Distance from the trim (mm)", 1e3, 1.0, "Where the MAM layer sits in the air gap."),
     "reduction": ("Reduction at the ear (dB)", 1.0, 0.5, "Taken off the level at the ear inside the band."),
 }
 
@@ -96,18 +102,14 @@ def material_inputs(prefix: str, kind: str, item: dict) -> dict:
             st.caption("The band in which the reduction applies.")
             continue
         label, factor, step, what = FIELDS[field]
-        if field == "tuning_frequency":
-            auto = st.checkbox("Tune automatically to the wall's mass-air-mass frequency",
-                               value=item[field] in (None, "auto"), key=f"{prefix}:auto")
-            if auto:
-                out[field] = "auto"
-                continue
-            start = 125.0 if item[field] in (None, "auto") else float(item[field])
-            out[field] = st.number_input(label, value=start, min_value=1.0, step=step, key=f"{prefix}:{field}")
-        else:
-            out[field] = st.number_input(label, value=float(item[field]) * factor, min_value=0.0, step=step,
-                                         key=f"{prefix}:{field}") / factor
+        out[field] = st.number_input(label, value=float(item[field]) * factor, min_value=0.0, step=step,
+                                     format="%.3f" if step < 0.01 else None, key=f"{prefix}:{field}") / factor
         st.caption(what)
+    if kind == "metamaterial":
+        cell = [float(out[k]) for k in ("cell_length_x", "cell_length_y", "membrane_mass", "prestress", "loss_factor",
+                                        "added_mass", "mass_diameter")]
+        st.info(f"This cell's TL peak: {amm.cell_peak_frequency(*cell):.0f} Hz · layer mass "
+                f"{layer_mass(dict(out, type=kind)):.2f} kg/m²  (Langfeldt 2018 model)")
     return out
 
 
@@ -254,8 +256,6 @@ with st.sidebar:
         model = params.model
         model["flanking_cap"] = st.number_input("Flanking limit (dB)", value=float(model["flanking_cap"]),
                                                 help=tag_help(params, "model.flanking_cap"))
-        model["amm_gain"] = st.number_input("Flat metamaterial gain (dB, only with 'amm resonator' off)",
-                                            value=float(model["amm_gain"]), help=tag_help(params, "model.amm_gain"))
         params.materials["cavity_depth"] = st.number_input("Cavity depth (m)", value=float(params.materials["cavity_depth"]),
                                                            step=0.005, format="%.3f",
                                                            help=tag_help(params, "materials.cavity_depth"))
@@ -330,7 +330,8 @@ columns = {"label": "Variant", "dba": "dB(A)", "dba_as_submitted": "dB(A), repor
 table = rows[list(columns)].round(1)
 table["added_mass_kg_m2"] = rows["added_mass_kg_m2"].round(2)
 st.dataframe(table.rename(columns=columns), hide_index=True, width="stretch")
-st.caption("'report' columns: the same model with every correction off, i.e. the technical report as submitted. "
+st.caption("'report' columns: the same model with the corrections C1-C3 off. The metamaterial is computed in both "
+           "(Langfeldt 2018), so V2 and V3 differ from the printed report (52.7 and 51.5 dB(A)). "
            "RC tag: R = rumble, N = neutral, H = hiss.")
 
 tabs = st.tabs(["Spectra", "Reduction vs V0", "NC curves", "Ratings", "Corrections", "Reclined (A5)", "Geometry",

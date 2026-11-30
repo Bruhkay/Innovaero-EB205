@@ -1,4 +1,5 @@
-"""The report model: with every correction off it must give the submitted report (Tables 5, 8, 9);
+"""The report model: with every correction off it must give the submitted report (Tables 5, 8, 9) for the variants
+without a metamaterial (the metamaterial is always computed after Langfeldt 2018, there is no flat +8 dB any more);
 each correction must change the levels by exactly its stated amount."""
 import numpy as np
 import pytest
@@ -8,9 +9,8 @@ from cabinsim.model import CORRECTIONS, build_setup, run, skin_tl
 REPORT_TABLE_9 = {          # seated dB(A), overall dB, SIL dB, NC rating
     "V0_bare": (67.7, 75.9, 54.0, None),
     "V1_passive": (54.9, 71.9, 41.9, 55),
-    "V2_amm_mpp": (52.7, 70.7, 41.9, 50),
-    "V3_active_trim": (51.5, 69.8, 41.7, 50),
 }
+REPORT_WITH_FLAT_METAMATERIAL = {"V2_amm_mpp": 52.7, "V3_active_trim": 51.5}   # report's +8 dB, no longer modelled
 
 
 def test_as_submitted_reproduces_report_table_5(submitted):
@@ -28,6 +28,11 @@ def test_as_submitted_reproduces_report_table_9(submitted, name):
     assert seated["sil_db"] == pytest.approx(sil, abs=0.5)
     if nc is not None:
         assert seated["nc"] == nc
+
+
+@pytest.mark.parametrize("name", list(REPORT_WITH_FLAT_METAMATERIAL))
+def test_computed_metamaterial_gives_less_than_the_reports_flat_gain(submitted, name):
+    assert submitted["solutions"][name]["seated"]["dba"] > REPORT_WITH_FLAT_METAMATERIAL[name]
 
 
 def test_mass_budget_matches_report_table_8(results):

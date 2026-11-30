@@ -76,9 +76,10 @@ The double wall (skin, air cavity, trim) has a mass-air-mass resonance at
 f0 = (1 / 2 pi) √(gamma p (m1 + m2) / (d m1 m2)) = 122 Hz (m1 = 6.68, m2 = 2.0 kg/m², d = 0.125 m). Near f0
 the two leaves move together and the cavity does not help, so V1 is hardly better than V0 there (TL 23.1 dB
 against 22.6 dB). That is why V1 is NC-60 controlled at 125 Hz although its SIL is low: SIL only looks at
-500 Hz to 4 kHz. V2's metamaterial (resonators tuned to 125 Hz) adds 8.3 dB to the TL in the 125 Hz band and
-2.5 dB at 160 Hz (computed, `amm.py`), and V3's active trim takes another 7 dB off between 50 and 250 Hz at the
-ear. After that the 500 Hz octave (with the fan tone) controls NC: V3 is NC-50 by 0.04 dB.
+500 Hz to 4 kHz. V2's metamaterial (a membrane layer in the air gap after Langfeldt 2018, TL peak at 100 Hz)
+adds about 8 dB at 100 and 125 Hz but takes about 2 dB away at 80 and 200 Hz (its own resonances), so V2 is
+NC-55 set at 250 Hz; V3's active trim takes another 7 dB off between 50 and 250 Hz at the ear. After that the
+500 Hz octave (with the fan tone) controls NC.
 
 ## 5. The variants
 
@@ -86,15 +87,15 @@ ear. After that the 500 Hz octave (with the fan tone) controls NC: V3 is NC-50 b
 |---|---|---|---|
 | V0 bare shell | none | 0 | single wall: the skin |
 | V1 conventional | damping layer (0.40), blanket (0.34), trim with septum (2.00 kg/m²) | 2.74 kg/m², 96 kg | double wall after Sharp, capped at 48 dB |
-| V2 + AMM | metamaterial + micro-perforated layer (1.00) | 3.74 kg/m², 131 kg | resonators on the trim tuned to 125 Hz: TL gain computed, +8.3 dB at 125 Hz, +2.5 at 160 Hz (report: flat +8 dB over 80-200 Hz) |
+| V2 + AMM | metamaterial + micro-perforated layer (1.00) | 3.74 kg/m², 131 kg | membrane MAM layer in the air gap (Langfeldt 2018, peak 100 Hz): about +8 dB at 100-125 Hz, about −2 dB at 80 and 200 Hz (report: flat +8 dB over 80-200 Hz) |
 | V3 + active trim | actuators and electronics (0.30) | 4.04 kg/m², 141 kg | −7 dB at the ear over 50-250 Hz |
 
 Masses are over the 35.0 m² envelope (the materials enclose the whole compartment, task notes).
 
 ## 6. Results and corrections
 
-`python -m cabinsim.run` prints the full table. Seated, corrected: V0 70.1, V1 56.8, V2 55.8,
-V3 53.8 dB(A). As submitted in the report: 67.7, 54.9, 52.7, 51.5 dB(A).
+`python -m cabinsim.run` prints the full table. Seated, corrected: V0 70.1, V1 56.8, V2 56.5,
+V3 54.3 dB(A). As submitted in the report: 67.7, 54.9, 52.7, 51.5 dB(A).
 The 2.2 to 2.4 dB difference comes from two terms that the report's receiver equation left out (+4.9 dB
 cabin impedance, −2.5 dB projected area) and from counting the damping layer's mass in the skin.
 All of it is explained in [`CORRECTIONS.md`](CORRECTIONS.md), together with the report numbers that do not
@@ -121,7 +122,7 @@ follow from its own method (for example V0 is RC 59(R), not 59(N)) and the open 
   | `skin_layer` | bonded to the skin (damping layer) | surface mass (adds to the outer leaf) |
   | `absorber` | blanket in the cavity | density, thickness (its mass), flow resistivity (damps the cavity in the metamaterial calculation) |
   | `trim` | trim panel, septum | surface mass (the inner leaf) |
-  | `metamaterial` | resonator cells on the trim | surface mass, resonating share, tuning frequency (empty = auto), loss factor |
+  | `metamaterial` | membrane (MAM) layer in the air gap | cell size, membrane mass, prestress, loss factor, added mass and its diameter, frame mass, distance from the trim |
   | `active` | active control | surface mass, reduction at the ear (dB), band (Hz) |
 
   The skin itself (thickness, density, moduli, Poisson ratio) is editable too. In the report's double-wall
@@ -155,12 +156,14 @@ assumed to sit in the panel's near field. `python -m cabinsim.assumptions` lists
   0.8 m from the window wall (report: closer to the wall and lower) it is +1.3 to +2.2 dB per band, +2 dB(A),
   the report's value. If the head stayed 1.4 m from the wall it would be 0.5 dB quieter: the answer depends
   on how close the bed puts the head to the window. Details in `CORRECTIONS.md`.
-- **Where does V2's gain come from?** The report assumed +8 dB over 80-200 Hz. We compute it: the
-  metamaterial is a set of resonators on the trim (with the blanket in the cavity), tuned to 125 Hz, the band
-  that sets V1's NC. A resonator acts in a narrow band: +8.3 dB at 125 Hz, +2.5 dB at 160 Hz, so V2 gains
-  1.0 dB(A) over V1, not 2. No tuning, number of cell types or damping gains more than 0.3 dB(A). Per
-  kilogram the active trim is far better; V1 + active trim without the metamaterial gives 54.4 dB(A), NC-55.
-- **Is the compartment good for sleeping?** V3 lying is 55.9 dB(A), about 26 dB above the 30 dB(A) WHO
+- **Where does V2's gain come from?** The report assumed +8 dB over 80-200 Hz. We now compute it with
+  Langfeldt's validated model (TU Hamburg dissertation 2018, Airbus-funded) and his aircraft cell design:
+  137 x 117 mm polyester membrane cells with a 11.6 g steel mass, as a layer inside the air gap. Our code
+  reproduces his measured and modelled TL peaks within 5 %. The cells block about 8 dB at 100-125 Hz, but
+  their own resonances let about 2 dB more through at 80 and 200 Hz, so V2 gains only 0.3 dB(A) over V1, and
+  V3 is the same as V1 + active trim without the metamaterial (54.3 against 54.4 dB(A)). Retuning, moving
+  the layer or a second layer does not change this; Langfeldt saw the same limit in his fuselage test.
+- **Is the compartment good for sleeping?** V3 lying is 56.4 dB(A), about 26 dB above the 30 dB(A) WHO
   value for undisturbed sleep, and what is left is low-frequency rumble and the 690 Hz tone.
 - **How sure are the absolute levels?** The source (acoustic efficiency) is the largest uncertainty: every
   level moves one to one with 10 log10(eta). Differences between variants are much more robust than
@@ -174,7 +177,7 @@ assumed to sit in the panel's near field. `python -m cabinsim.assumptions` lists
 | `src/cabinsim/wall.py` | every wall formula with its report section |
 | `src/cabinsim/geometry.py`, `source.py`, `atmosphere.py` | steps 1 to 4 |
 | `src/cabinsim/receiver.py` | step 8: the lying passenger (finite wall) |
-| `src/cabinsim/amm.py` | the metamaterial gain (correction C4) |
+| `src/cabinsim/amm.py` | the metamaterial after Langfeldt (2018) (correction C4) |
 | `src/cabinsim/metrics.py` | dB(A), SIL, NC, RC, loudness |
 | `tests/test_model.py` | the report reproduction (Tables 5, 8, 9) and the size of each correction |
 | `docs/CORRECTIONS.md` | everything we changed and why |

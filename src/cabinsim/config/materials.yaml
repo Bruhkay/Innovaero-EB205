@@ -22,9 +22,9 @@ cavity_depth: {value: 0.125, unit: m, source: ASM, note: "Report AS-7: skin-to-t
 #   absorber      fibrous blanket in the cavity        density, thickness -> its mass; with flow_resistivity it
 #                                                     damps the cavity in the metamaterial calculation (amm.py)
 #   trim          trim panel and septum                surface_mass -> inner leaf m2 of the double wall
-#   metamaterial  resonator cells on the trim          surface_mass, resonating_share, tuning_frequency (Hz or
-#                                                     'auto' = f0 with its mass), loss_factor -> TL gain (amm.py;
-#                                                     with the correction amm_resonator off: the report's flat gain)
+#   metamaterial  membrane MAM layer in the air gap    cell size, membrane mass, prestress, loss factor, added mass
+#                                                     and its diameter, frame mass, distance from the trim -> TL gain
+#                                                     (amm.py, after Langfeldt 2018); mass = membrane + mass/cell + frame
 #   active        active control (actuators, mics)     surface_mass; reduction (dB) at the ear over `band` (Hz)
 # A variant lists the keys of its layers (solutions.yaml). New material: add a block here or a row in the app.
 treatments:
@@ -43,12 +43,17 @@ treatments:
     type: trim
     surface_mass: {value: 2.00, unit: kg/m^2, source: ASM, note: "Report AS-7 and Table 6: trim panel 1.0 + septum 1.0"}
   amm_mpp:
-    label: "Metamaterial (membrane AMM + MPP)"
+    label: "Metamaterial (membrane MAM layer in the cavity)"
     type: metamaterial
-    surface_mass: {value: 1.00, unit: kg/m^2, source: ASM, note: "Report Table 8"}
-    resonating_share: {value: 0.6, unit: "-", source: ASM, note: "Share of the mass that moves on the membranes (the rest is frame and membrane, moving with the trim)"}
-    tuning_frequency: {value: 125.0, unit: Hz, source: ASM, note: "Design choice: the 125 Hz band, which sets V1's NC. A scan over 80-250 Hz, 1-3 cell families and loss factors 0.1-0.3 gives at most 0.3 dB(A) more. 'auto' = f0 with the cell mass on the trim (105.5 Hz; report 6.1: tuned to f0)"}
-    loss_factor: {value: 0.15, unit: "-", source: ASM, note: "Damping of the membrane resonators (about the membrane material's loss tangent); typical 0.05-0.3. V2 changes by 0.15 dB(A) from 0.15 to 0.3"}
+    cell_length_x: {value: 0.137, unit: m, source: LIT, note: "Langfeldt (2018) 4.2.2: noise-shield MAM unit cell 137 x 117 mm"}
+    cell_length_y: {value: 0.117, unit: m, source: LIT, note: "Langfeldt (2018) 4.2.2"}
+    membrane_mass: {value: 0.092, unit: kg/m^2, source: LIT, note: "Langfeldt (2018) 2.4: Orastick polyester film, 92 g/m^2, 23 um (manufacturer data)"}
+    prestress: {value: 200.0, unit: N/m, source: LIT, note: "Langfeldt (2018) 2.4 and 4.2.2: prestress resultant from the measured first membrane resonance"}
+    loss_factor: {value: 0.001, unit: "-", source: LIT, note: "Langfeldt (2018) 2.4: typical polyester value"}
+    added_mass: {value: 0.0116, unit: kg, source: LIT, note: "Langfeldt (2018) 4.2.2, Fig. 4.5: one cylindrical steel mass per cell, 11.6 g; TL peak at 100 Hz"}
+    mass_diameter: {value: 0.050, unit: m, source: LIT, note: "Langfeldt (2018) 4.2.2: 50 mm"}
+    frame_mass: {value: 0.184, unit: kg/m^2, source: ASM, note: "Cell frame (fixed to the fuselage frames, mass budget only). Chosen so that the layer keeps the report's 1.00 kg/m^2 (Table 8): 0.092 + 0.724 + 0.184. Langfeldt's demonstrator grid was heavier (1 kg per 0.21 m^2 element)"}
+    distance_from_trim: {value: 0.037, unit: m, source: ASM, note: "Middle of the 74 mm air gap between the blanket and the trim (Langfeldt 3.1: MAM layers inside the air gap)"}
   active_trim:
     label: "Active trim (actuators, microphones)"
     type: active

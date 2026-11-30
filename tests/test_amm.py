@@ -1,13 +1,25 @@
-"""Computed metamaterial gain (amm.py, correction amm_resonator)."""
+"""Metamaterial (MAM) layers after Langfeldt (2018): unit cell, multi-layer wall, model."""
 import numpy as np
 import pytest
 
 from cabinsim import amm
-from cabinsim.model import run
 
 RHO, C, GAP, P = 81200.0 / (287.05 * 295.15), 344.4, 0.125, 81200.0
 Z = RHO * C
 M1, M2 = 6.68, 2.0
+ORASTICK = dict(membrane_mass=0.092, prestress=200.0, loss_factor=1e-3)      # Langfeldt 2.4
+
+
+@pytest.mark.parametrize("cell, peak_hz", [
+    ((0.046, 0.046, 0.44e-3, 0.006), 260.0),    # Langfeldt 2.4, VV2: steel mass, measured and modelled
+    ((0.046, 0.046, 0.45e-3, 0.014), 400.0),    # VV3: aluminium mass, measured and modelled
+    ((0.137, 0.117, 11.6e-3, 0.050), 100.0),    # 4.2.2, Fig. 4.5: noise-shield cell with one mass
+])
+def test_cell_peaks_match_langfeldt(cell, peak_hz):
+    lx, ly, mass, diameter = cell
+    found = amm.cell_peak_frequency(lx, ly, ORASTICK["membrane_mass"], ORASTICK["prestress"],
+                                    ORASTICK["loss_factor"], mass, diameter)
+    assert found == pytest.approx(peak_hz, rel=0.05)
 
 
 def closed_form_double_wall_db(f, m1, m2):
@@ -20,46 +32,37 @@ def closed_form_double_wall_db(f, m1, m2):
 
 @pytest.mark.parametrize("f", [25.0, 50.0])
 def test_transfer_matrix_matches_the_closed_form(f):
-    tau = amm.double_wall_transmission(np.array([f]), M1, M2, GAP, RHO, C, 0.01)[0]
+    tau = amm.wall_transmission(np.array([f]), M1, M2, GAP, RHO, C, 0.01)[0]
     assert -10 * np.log10(tau) == pytest.approx(closed_form_double_wall_db(f, M1, M2), abs=0.1)
 
 
-def test_no_metamaterial_mass_gives_no_gain():
-    gain = amm.amm_gain_db(np.array([50.0, 125.0, 1000.0]), M1, M2, [(0.0, 0.6, 105.0, 0.15)], GAP, RHO, C, 78.0, 439.0)
-    assert gain == pytest.approx([0.0, 0.0, 0.0], abs=1e-9)
-
-
-def test_static_mass_far_below_resonance_is_the_mass_law_change():
-    gain = amm.amm_gain_db(np.array([25.0]), M1, M2, [(1.0, 0.0, 105.0, 0.15)], GAP, RHO, C, 0.01, 439.0)[0]
-    expected = closed_form_double_wall_db(25.0, M1, M2 + 1.0) - closed_form_double_wall_db(25.0, M1, M2)
-    assert gain == pytest.approx(expected, abs=0.1)
-
-
-def test_resonator_acts_at_its_tuning_frequency():
-    bands = np.array([63.0, 80.0, 100.0, 125.0, 160.0, 200.0, 250.0])
-    gain = amm.amm_gain_db(bands, M1, M2, [(1.0, 0.6, 125.0, 0.15)], GAP, RHO, C, 0.01, 439.0)
-    assert bands[np.argmax(gain)] == 125.0
-
-
-def test_resonator_method_in_the_model(params):
-    computed = run(params, {"amm_resonator": True})["solutions"]
-    flat = run(params, {"amm_resonator": False})["solutions"]
-    v2 = computed["V2_amm_mpp"]
-    assert v2["amm_tuning_hz"] == pytest.approx([params.materials["treatments"]["amm_mpp"]["tuning_frequency"]])
-    assert computed["V1_passive"]["amm_gain_db"] is None                  # no resonator layer, no gain
-    assert computed["V1_passive"]["seated"]["dba"] == pytest.approx(flat["V1_passive"]["seated"]["dba"])
-    assert flat["V2_amm_mpp"]["seated"]["dba"] < v2["seated"]["dba"] < computed["V1_passive"]["seated"]["dba"]
-
-
-def test_auto_tuning_is_f0_with_the_metamaterial_mass(params):
-    edited = params.copy()
-    edited.materials["treatments"]["amm_mpp"]["tuning_frequency"] = "auto"
-    assert run(edited)["solutions"]["V2_amm_mpp"]["amm_tuning_hz"] == pytest.approx([105.5], abs=0.5)
+def test_a_layer_at_the_trim_is_mass_on_the_trim():
+    f = np.array([60.0, 150.0, 400.0])
+    layered = amm.wall_transmission(f, M1, M2, GAP, RHO, C, 78.0, membranes=[(0.0, np.full(3, 1.5))])
+    heavier = amm.wall_transmission(f, M1, M2 + 1.5, GAP, RHO, C, 78.0)
+    assert layered == pytest.approx(heavier, rel=1e-9)
 
 
 def test_blanket_damps_the_oblique_cavity_resonances():
     """With the blanket the double wall transmits less above f0 (Sharp's absorbent cavity)."""
     f = np.array([200.0, 300.0, 400.0])
-    bare = amm.double_wall_transmission(f, M1, M2, GAP, RHO, C, 78.0)
-    lined = amm.double_wall_transmission(f, M1, M2, GAP, RHO, C, 78.0, blanket_m=0.0508, flow_resistivity=12000.0)
+    bare = amm.wall_transmission(f, M1, M2, GAP, RHO, C, 78.0)
+    lined = amm.wall_transmission(f, M1, M2, GAP, RHO, C, 78.0, blanket_m=0.0508, flow_resistivity=12000.0)
     assert np.all(10 * np.log10(bare / lined) > 3.0)
+
+
+def test_layer_outside_the_air_gap_is_rejected():
+    cell = dict(cell_length_x=0.137, cell_length_y=0.117, added_mass=0.0116, mass_diameter=0.05, frame_mass=0.0,
+                distance_from_trim=0.2, **ORASTICK)
+    with pytest.raises(ValueError, match="air gap"):
+        amm.mam_gain_db(np.array([100.0]), M1, M2, [cell], GAP, RHO, C, 78.0, blanket_m=0.0508,
+                        flow_resistivity=12000.0)
+
+
+def test_metamaterial_in_the_model(results):
+    v1, v2 = results["solutions"]["V1_passive"], results["solutions"]["V2_amm_mpp"]
+    assert v1["amm_gain_db"] is None and v1["amm_peak_hz"] is None              # no MAM layer, no gain
+    assert v2["amm_peak_hz"] == pytest.approx([100.0], rel=0.05)
+    gain = dict(zip(results["bands_hz"], v2["amm_gain_db"]))
+    assert gain[100] > 5 and gain[125] > 5                                       # the cells' TL peak
+    assert v2["added_kg_m2"] == pytest.approx(3.74, abs=0.005)                    # Table 8 kept

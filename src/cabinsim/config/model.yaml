@@ -38,23 +38,11 @@ flanking_cap:
   source: ASM
   note: "Report AS-8: structure-borne flanking through frames and mounts limits the treated wall's TL to 48 dB"
 
-amm_gain:
-  value: 8.0
-  unit: dB
-  source: ASM
-  note: "Report AS-10: metamaterial TL gain ('from the metamaterial literature', no specific source given). Used only with the correction amm_resonator off"
-
-amm_band:
-  value: [80.0, 200.0]
-  unit: Hz
-  source: ASM
-  note: "Report AS-10: band of the metamaterial gain, around the mass-air-mass resonance"
-
 field_incidence_limit:
   value: 78.0
   unit: deg
   source: LIT
-  note: "Largest angle of a diffuse incident field (Beranek and Ver 1992), the assumption behind the report's field-incidence TL; used by the computed AMM gain and the reclined comparison"
+  note: "Largest angle of a diffuse incident field (Beranek and Ver 1992), the assumption behind the report's field-incidence TL; used by the metamaterial (MAM) gain and the reclined comparison"
 
 receiver:
   directions:
@@ -102,8 +90,3 @@ corrections:
     unit: "-"
     source: ASM
     note: "Counts the 0.40 kg/m^2 damping layer (bonded to the skin) in the outer leaf m1, as smeared mass. The report used m1 = 6.28 kg/m^2 although Table 8 adds the layer"
-  amm_resonator:
-    value: true
-    unit: "-"
-    source: LIT
-    note: "Computes the metamaterial's TL gain from its layer (leaf 'resonator'): resonators on the trim leaf in a transfer-matrix double wall (amm.py), instead of the report's flat +8 dB over 80-200 Hz (AS-10), which has no source"

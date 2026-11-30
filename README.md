@@ -8,12 +8,13 @@ twin-engine long-haul wide-body (reference airframe Boeing 787-9) cruising at 36
 |---|---|
 | `V0_bare` | bare 4 mm CFRP shell (task A3) |
 | `V1_passive` | V0 + constrained-layer damping + fibreglass blanket + trim panel with bonded septum (double wall) |
-| `V2_amm_mpp` | V1 + membrane acoustic metamaterial (resonators on the trim, gain computed) and micro-perforated layer |
+| `V2_amm_mpp` | V1 + membrane acoustic metamaterial layer in the air gap (Langfeldt 2018 model and cell design) |
 | `V3_active_trim` | V2 + active trim panels (50-250 Hz) |
 
 The model is the technical report's own method (sections 3 to 6), step by step, with four corrections
 that are listed and explained in [`docs/CORRECTIONS.md`](docs/CORRECTIONS.md). With the corrections switched
-off it reproduces the submitted report (Tables 5, 8 and 9; checked by the tests).
+off it reproduces the submitted report (Tables 5, 8 and 9; checked by the tests) for V0 and V1; the
+metamaterial of V2 and V3 is always computed after Langfeldt (2018), not with the report's flat +8 dB.
 
 A plain-language tour (one calculation followed from the engine to the ear, how to change inputs on site,
 likely jury questions) is in [`docs/PROJECT_GUIDE.md`](docs/PROJECT_GUIDE.md).
@@ -84,7 +85,7 @@ src/cabinsim/
   wall.py            closed forms, mass law, curvature and coincidence, Sharp double wall (report 3.4, 3.5, 6.1)
   model.py           the chain for every variant, the corrections, the ledger
   receiver.py        finite window wall: seated vs lying ear (task A5; Rayleigh integral, energy limit)
-  amm.py             metamaterial gain: resonators on the trim in a transfer-matrix double wall (C4)
+  amm.py             metamaterial: membrane cell model and multi-layer wall after Langfeldt (2018) (C4)
   metrics.py         dB sums, A-weighting, SIL, NC, RC, ISO 532-1 loudness
   run.py             command line
   export.py          JSON / CSV / PNG output

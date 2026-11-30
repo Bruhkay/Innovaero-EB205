@@ -150,11 +150,6 @@ def reduction_figure(results: dict, names: list[str] | None = None, colors: dict
                     textcoords="offset points", color=INK_SECONDARY, fontsize=8, va="top")
     ax.axhline(0.0, color=AXIS, lw=1.0)
     base_ear = np.asarray(base["seated"]["total_db"])
-    for name, flat in (results.get("amm_flat") or {}).items():          # the report's flat metamaterial gain
-        if name in treated:
-            ax.plot(bands, np.asarray(flat["tl_db"]) - np.asarray(base["tl_db"]), color=INK_SECONDARY, lw=1.2,
-                    ls=(0, (5, 3)), label=f"{results['solutions'][name]['label']} with the report's flat +8 dB (AS-10)")
-            break
     for name in treated:
         solution = results["solutions"][name]
         _line(ax, bands, base_ear - np.asarray(solution["seated"]["total_db"]), colors[name], solution["label"])

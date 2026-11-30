@@ -78,15 +78,17 @@ def test_new_materials_are_used_and_written_back(params, tmp_path):
     edited = params.copy()
     treatments = edited.materials["treatments"]
     treatments["foam"] = dict(label="Melamine foam", type="absorber", density=9.0, thickness=0.06, flow_resistivity=10000.0)
-    treatments["amm_low"] = dict(label="AMM tuned low", type="metamaterial", surface_mass=0.5, resonating_share=0.6,
-                                 tuning_frequency=90.0, loss_factor=0.15)
-    edited.solutions["V2_amm_mpp"]["treatments"] = ["cld", "foam", "trim_with_septum", "amm_mpp", "amm_low"]
+    treatments["mam_2"] = dict(label="Second MAM layer", type="metamaterial", cell_length_x=0.137, cell_length_y=0.117,
+                               membrane_mass=0.092, prestress=200.0, loss_factor=0.001, added_mass=0.0052,
+                               mass_diameter=0.04, frame_mass=0.1, distance_from_trim=0.017)
+    edited.solutions["V2_amm_mpp"]["treatments"] = ["cld", "foam", "trim_with_septum", "amm_mpp", "mam_2"]
     first = run(edited)["solutions"]["V2_amm_mpp"]
-    assert first["added_kg_m2"] == pytest.approx(0.40 + 9.0 * 0.06 + 2.0 + 1.0 + 0.5)
-    assert first["amm_tuning_hz"] == pytest.approx([125.0, 90.0])
-    treatments["amm_low"]["loss_factor"] = 0.3                     # every listed property changes the result
+    second_mass = 0.092 + 0.0052 / (0.137 * 0.117) + 0.1
+    assert first["added_kg_m2"] == pytest.approx(0.40 + 9.0 * 0.06 + 2.0 + 1.0 + second_mass, abs=0.005)
+    assert len(first["amm_peak_hz"]) == 2
+    treatments["mam_2"]["prestress"] = 300.0                       # every listed property changes the result
     assert run(edited)["solutions"]["V2_amm_mpp"]["seated"]["dba"] != pytest.approx(first["seated"]["dba"], abs=1e-4)
-    treatments["amm_low"]["loss_factor"] = 0.15
+    treatments["mam_2"]["prestress"] = 200.0
     write_config(edited, tmp_path)
     again = run(load_params(tmp_path))["solutions"]["V2_amm_mpp"]
     assert again["seated"]["dba"] == pytest.approx(first["seated"]["dba"])
@@ -94,7 +96,7 @@ def test_new_materials_are_used_and_written_back(params, tmp_path):
 
 def test_a_layer_without_its_properties_is_rejected(params):
     edited = params.copy()
-    edited.materials["treatments"]["half"] = dict(label="incomplete", type="metamaterial", surface_mass=0.5)
+    edited.materials["treatments"]["half"] = dict(label="incomplete", type="metamaterial", cell_length_x=0.1)
     edited.solutions["V2_amm_mpp"]["treatments"] = ["cld", "blanket", "trim_with_septum", "half"]
     with pytest.raises(ValueError, match="missing"):
         run(edited)

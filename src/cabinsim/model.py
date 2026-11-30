@@ -24,7 +24,7 @@ from .geometry import decomposition
 from .params import Params
 from .source import EngineSpectrum, engine_spectrum, free_field_level_db
 
-CORRECTIONS = ("cabin_impedance", "projected_area", "skin_damping_mass", "amm_resonator")
+CORRECTIONS = ("cabin_impedance", "projected_area", "skin_damping_mass")
 PATHS = ("broadband", "tonal")
 
 
@@ -104,15 +104,19 @@ LAYER_FIELDS = {
     "skin_layer": ("surface_mass",),                    # bonded to the skin: outer leaf m1
     "absorber": ("density", "thickness", "flow_resistivity"),   # blanket in the cavity
     "trim": ("surface_mass",),                          # inner leaf m2
-    "metamaterial": ("surface_mass", "resonating_share", "tuning_frequency", "loss_factor"),
+    "metamaterial": ("cell_length_x", "cell_length_y", "membrane_mass", "prestress", "loss_factor", "added_mass",
+                     "mass_diameter", "frame_mass", "distance_from_trim"),      # MAM layer in the gap
     "active": ("surface_mass", "reduction", "band"),
 }
 
 
 def layer_mass(item: dict) -> float:
-    """Surface mass of a layer [kg/m^2]; an absorber's is its density times its thickness."""
+    """Surface mass of a layer [kg/m^2]; an absorber's is its density times its thickness, a MAM layer's its
+    membrane, its added mass per cell and its frame."""
     if item["type"] == "absorber":
         return float(item["density"]) * float(item["thickness"])
+    if item["type"] == "metamaterial":
+        return amm.cell_surface_mass({k: float(item[k]) for k in LAYER_FIELDS["metamaterial"]})
     return float(item["surface_mass"])
 
 
@@ -139,8 +143,7 @@ def build_up(setup: Setup, solution: dict) -> dict:
         elif kind == "absorber":
             absorbers.append((float(item["thickness"]), float(item["flow_resistivity"])))
         elif kind == "metamaterial":
-            cells.append(dict(mass=mass, share=float(item["resonating_share"]), tuning=item["tuning_frequency"],
-                              loss_factor=float(item["loss_factor"])))
+            cells.append({k: float(item[k]) for k in LAYER_FIELDS["metamaterial"]})
         else:
             actives.append((float(item["reduction"]), tuple(float(f) for f in item["band"])))
     thickness = sum(t for t, _ in absorbers)
@@ -155,8 +158,8 @@ def wall_tl(setup: Setup, solution: dict) -> dict:
     """Transmission loss of one variant   [report 3.4, 6.1, AS-8, AS-10]
 
     No inner leaf (V0): the skin alone.
-    Double wall: Sharp (1978) with m1 (skin side) and m2 (trim side); + metamaterial gain (C4: computed,
-    amm.py; off: the report's flat AS-10 gain); capped at the flanking limit (AS-8), but never below the skin
+    Double wall: Sharp (1978) with m1 (skin side) and m2 (trim side); + the gain of MAM layers in the gap
+    (amm.py, after Langfeldt 2018); capped at the flanking limit (AS-8), but never below the skin
     alone (the flanking path still crosses the skin, as in report Figure 3 above 4 kHz).
     """
     model = setup.params.model
@@ -164,7 +167,7 @@ def wall_tl(setup: Setup, solution: dict) -> dict:
     layers = build_up(setup, solution)
     m1, m2 = layers["m1_kg_m2"], layers["m2_kg_m2"]
     tl_skin = skin_tl(setup, m1)
-    result = dict(layers, mass_air_mass_hz=None, limit_frequency_hz=None, amm_gain_db=None, amm_tuning_hz=None)
+    result = dict(layers, mass_air_mass_hz=None, limit_frequency_hz=None, amm_gain_db=None, amm_peak_hz=None)
     if m2 <= 0:
         return dict(result, tl_db=tl_skin)
     depth = setup.params.materials["cavity_depth"]
@@ -174,30 +177,24 @@ def wall_tl(setup: Setup, solution: dict) -> dict:
                 - model["field_incidence_correction"])
     tl = wall.sharp_double_wall_db(setup.frequencies_hz, tl_skin, tl_inner, skin_tl(setup, m1 + m2), f0, fl,
                                    depth, cabin.sound_speed_m_s)
-    gain, tuning = amm_gain(setup, layers, depth, fl)
+    gain, peaks = amm_gain(setup, layers, depth)
     tl = tl + gain
     tl = np.maximum(np.minimum(tl, model["flanking_cap"]), tl_skin)
     return dict(result, tl_db=tl, mass_air_mass_hz=f0, limit_frequency_hz=fl,
-                amm_gain_db=gain.tolist() if np.any(gain) else None, amm_tuning_hz=tuning)
+                amm_gain_db=gain.tolist() if layers["cells"] else None, amm_peak_hz=peaks)
 
 
-def amm_gain(setup: Setup, layers: dict, depth: float, limit_hz: float) -> tuple[np.ndarray, list | None]:
-    """TL gain of the metamaterial layers   [correction amm_resonator: amm.py; off: report AS-10, flat]"""
-    model = setup.params.model
-    zero = np.zeros(len(setup.bands_hz))
+def amm_gain(setup: Setup, layers: dict, depth: float) -> tuple[np.ndarray, list | None]:
+    """TL gain of the MAM layers in the cavity and the TL-peak frequency of each   [amm.py, Langfeldt 2018]"""
     if not layers["cells"]:
-        return zero, None
-    if not setup.corrections["amm_resonator"]:
-        return wall.band_gain_db(setup.bands_hz, model["amm_gain"], model["amm_band"]), None
-    m1, m2, cabin = layers["m1_kg_m2"], layers["m2_kg_m2"], setup.flight.cabin
-    total = sum(c["mass"] for c in layers["cells"])
-    auto = wall.mass_air_mass_frequency(m1, m2 + total, depth, cabin.pressure_pa)
-    families = [(c["mass"], c["share"], auto if c["tuning"] in (None, "auto") else float(c["tuning"]), c["loss_factor"])
-                for c in layers["cells"]]
-    gain = amm.amm_gain_db(setup.frequencies_hz, m1, m2, families, depth, cabin.density_kg_m3,
-                           cabin.sound_speed_m_s, float(model["field_incidence_limit"]), limit_hz,
+        return np.zeros(len(setup.bands_hz)), None
+    cabin = setup.flight.cabin
+    gain = amm.mam_gain_db(setup.frequencies_hz, layers["m1_kg_m2"], layers["m2_kg_m2"], layers["cells"], depth,
+                           cabin.density_kg_m3, cabin.sound_speed_m_s, float(setup.params.model["field_incidence_limit"]),
                            blanket_m=layers["blanket_m"], flow_resistivity=layers["flow_resistivity"])
-    return gain, [f[2] for f in families]
+    peaks = [amm.cell_peak_frequency(c["cell_length_x"], c["cell_length_y"], c["membrane_mass"], c["prestress"],
+                                     c["loss_factor"], c["added_mass"], c["mass_diameter"]) for c in layers["cells"]]
+    return gain, peaks
 
 
 def receiver_offset_db(setup: Setup) -> float:
@@ -259,7 +256,7 @@ def evaluate(setup: Setup) -> dict:
             tl_db=np.asarray(wall_result["tl_db"]).tolist(),
             m1_kg_m2=wall_result["m1_kg_m2"], m2_kg_m2=wall_result["m2_kg_m2"],
             mass_air_mass_hz=wall_result["mass_air_mass_hz"], limit_frequency_hz=wall_result["limit_frequency_hz"],
-            amm_gain_db=wall_result["amm_gain_db"], amm_tuning_hz=wall_result["amm_tuning_hz"],
+            amm_gain_db=wall_result["amm_gain_db"], amm_peak_hz=wall_result["amm_peak_hz"],
             seated=rate(setup, ears), **masses)
     return solutions
 
@@ -355,13 +352,6 @@ def run(params: Params, corrections: dict | None = None) -> dict:
                            seated_dba={n: s["seated"]["dba"] for n, s in step_solutions.items()},
                            seated_sil_db={n: s["seated"]["sil_db"] for n, s in step_solutions.items()}))
     submitted = evaluate(build_setup(params, off))
-    amm_flat = None
-    if setup.corrections["amm_resonator"]:
-        flat = evaluate(build_setup(params, dict(setup.corrections, amm_resonator=False)))
-        amm_flat = {name: dict(tl_db=np.asarray(flat[name]["tl_db"]).tolist(), dba=flat[name]["seated"]["dba"],
-                               nc=flat[name]["seated"]["nc"])
-                    for name, s in solutions.items() if s["amm_gain_db"] is not None}
-
     incident_total = total_db(setup.incident_db)
     return dict(
         meta=dict(package="cabinsim", corrections=setup.corrections, flanking_cap_db=float(params.model["flanking_cap"])),
@@ -383,6 +373,5 @@ def run(params: Params, corrections: dict | None = None) -> dict:
                                              overall_db=s["seated"]["overall_db"], nc=s["seated"]["nc"]))
                       for name, s in submitted.items()},
         corrections_ledger=ledger,
-        amm_flat=amm_flat,
         reclined=reclined_case(setup, solutions),
     )

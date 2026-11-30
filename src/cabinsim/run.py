@@ -43,7 +43,8 @@ def print_report(results: dict) -> None:
     for key, label in (("incident_db", "incident on shell"), ("tl_db", "TL of the wall"), ("ear_db", "level at the ear")):
         print(f"{label:<20}" + "".join(f"{v:7.1f}" for v in t[key]))
 
-    print("\nVariants at the seated ear (report Tables 8 and 9). 'report' = the same model with every correction off.")
+    print("\nVariants at the seated ear (report Tables 8 and 9). 'report' = corrections C1-C3 off; the metamaterial is")
+    print("computed in both columns (Langfeldt 2018), so V2 and V3 differ from the printed report (52.7, 51.5 dB(A)).")
     print(f"{'variant':<18}{'dB(A)':>7}{'report':>8}{'SIL':>7}{'report':>8}{'overall':>8}{'sone':>6}"
           f"{'NC':>8}{'@Hz':>6}{'RC':>8}{'f0 Hz':>7}{'kg/m2':>7}{'kg':>7}{'fuel kg':>8}")
     for name, sol in results["solutions"].items():
@@ -54,11 +55,9 @@ def print_report(results: dict) -> None:
               f"{_nc(r['nc']):>8}{r['nc_band_hz']:6.0f}{str(r['rc']) + '(' + r['rc_tag'] + ')':>8}"
               f"{f0}{sol['added_kg_m2']:7.2f}{sol['added_kg']:7.1f}{sol['fuel_kg']:8.0f}")
 
-    for name, flat in (results.get("amm_flat") or {}).items():
-        sol = results["solutions"][name]
-        tuning = ", ".join(f"{t:.0f}" for t in sol["amm_tuning_hz"])
-        print(f"metamaterial computed (resonators tuned to {tuning} Hz): {sol['label']} "
-              f"{sol['seated']['dba']:.1f} dB(A); with the report's flat +8 dB it would be {flat['dba']:.1f}")
+    peaks = {round(f) for sol in results["solutions"].values() for f in (sol["amm_peak_hz"] or [])}
+    if peaks:
+        print(f"metamaterial (MAM layer after Langfeldt 2018): TL peak of the cells at {', '.join(map(str, sorted(peaks)))} Hz")
 
     print("\nCorrections ledger: seated dB(A) as each correction is switched on (docs/CORRECTIONS.md)")
     names = list(results["solutions"])
