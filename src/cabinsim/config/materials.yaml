@@ -16,38 +16,42 @@ fuselage:
 
 cavity_depth: {value: 0.125, unit: m, source: ASM, note: "Report AS-7: skin-to-trim cavity 125 mm"}
 
-# The fibrous blanket in the cavity, as an equivalent fluid (used by the computed metamaterial gain, amm.py).
-# Its thickness is the surface mass of the `cavity` layers divided by this density, against the skin.
-cavity_absorber:
-  density: {value: 6.7, unit: kg/m^3, source: LIT, note: "Report Table 6, Johns Manville Microlite AA 0.42 pcf data sheet [17]; 0.34 kg/m^2 / 6.7 = 50.8 mm"}
-  flow_resistivity: {value: 12000.0, unit: Pa*s/m^2, source: ASM, note: "Not in the data sheet. Bies and Hansen fibre formula gives 12-26 kPa s/m^2 for 1.5-2 um glass fibres at 6.7 kg/m^3; the low end is taken"}
-
-# Treatment layers: surface mass and where the mass sits in the double wall.
-#   skin   bonded to the skin, moves with it: part of the outer leaf m1
-#   inner  the inner leaf m2 of the double wall
-#   cavity fills the cavity (absorbent); not a leaf
-#   device devices (inertial actuators of the active trim). Their acoustic effect is the gain in
-#          model.yaml (report AS-10); their mass counts in the mass budget only
-#   resonator  metamaterial cells on the trim. Their TL gain is computed from this mass (amm.py, correction
-#          amm_resonator); with that correction off they count as `device` (the report's flat gain)
+# Treatment layers. Each layer has a `type`, which says where it sits in the wall, and only the properties
+# the model uses for that type (each one changes the result):
+#   skin_layer    bonded to the skin (damping layer)   surface_mass -> outer leaf m1 (correction skin_damping_mass)
+#   absorber      fibrous blanket in the cavity        density, thickness -> its mass; with flow_resistivity it
+#                                                     damps the cavity in the metamaterial calculation (amm.py)
+#   trim          trim panel and septum                surface_mass -> inner leaf m2 of the double wall
+#   metamaterial  resonator cells on the trim          surface_mass, resonating_share, tuning_frequency (Hz or
+#                                                     'auto' = f0 with its mass), loss_factor -> TL gain (amm.py;
+#                                                     with the correction amm_resonator off: the report's flat gain)
+#   active        active control (actuators, mics)     surface_mass; reduction (dB) at the ear over `band` (Hz)
+# A variant lists the keys of its layers (solutions.yaml). New material: add a block here or a row in the app.
 treatments:
   cld:
-    label: "Constrained-layer damping, 25 % coverage"
+    label: "Damping layer (CLD, 25 % coverage)"
+    type: skin_layer
     surface_mass: {value: 0.40, unit: kg/m^2, source: ASM, note: "Report Table 8"}
-    leaf: skin
   blanket:
-    label: "Fibreglass blanket, Microlite AA 0.42 pcf, 2 x 25.4 mm"
-    surface_mass: {value: 0.34, unit: kg/m^2, source: LIT, note: "Report Table 6, Johns Manville data sheet [17]: 6.7 kg/m^3 x 50.8 mm"}
-    leaf: cavity
+    label: "Glass-wool blanket (Microlite AA, 50.8 mm)"
+    type: absorber
+    density: {value: 6.7, unit: kg/m^3, source: LIT, note: "Report Table 6, Johns Manville Microlite AA 0.42 pcf data sheet [17]"}
+    thickness: {value: 0.0508, unit: m, source: LIT, note: "Report Table 6: 2 x 25.4 mm; 6.7 x 0.0508 = 0.34 kg/m^2 (Table 8)"}
+    flow_resistivity: {value: 12000.0, unit: Pa*s/m^2, source: ASM, note: "Not in the data sheet. Bies and Hansen fibre formula gives 12-26 kPa s/m^2 for 1.5-2 um glass fibres at 6.7 kg/m^3; the low end is taken (26 gives the same result)"}
   trim_with_septum:
-    label: "Nomex honeycomb trim panel with bonded limp septum"
+    label: "Trim panel + septum (Nomex honeycomb)"
+    type: trim
     surface_mass: {value: 2.00, unit: kg/m^2, source: ASM, note: "Report AS-7 and Table 6: trim panel 1.0 + septum 1.0"}
-    leaf: inner
   amm_mpp:
-    label: "Membrane acoustic metamaterial + micro-perforated layer"
+    label: "Metamaterial (membrane AMM + MPP)"
+    type: metamaterial
     surface_mass: {value: 1.00, unit: kg/m^2, source: ASM, note: "Report Table 8"}
-    leaf: resonator
+    resonating_share: {value: 0.6, unit: "-", source: ASM, note: "Share of the mass that moves on the membranes (the rest is frame and membrane, moving with the trim)"}
+    tuning_frequency: {value: 125.0, unit: Hz, source: ASM, note: "Design choice: the 125 Hz band, which sets V1's NC. A scan over 80-250 Hz, 1-3 cell families and loss factors 0.1-0.3 gives at most 0.3 dB(A) more. 'auto' = f0 with the cell mass on the trim (105.5 Hz; report 6.1: tuned to f0)"}
+    loss_factor: {value: 0.15, unit: "-", source: ASM, note: "Damping of the membrane resonators (about the membrane material's loss tangent); typical 0.05-0.3. V2 changes by 0.15 dB(A) from 0.15 to 0.3"}
   active_trim:
-    label: "Active trim actuators and electronics"
+    label: "Active trim (actuators, microphones)"
+    type: active
     surface_mass: {value: 0.30, unit: kg/m^2, source: ASM, note: "Report Table 8"}
-    leaf: device
+    reduction: {value: 7.0, unit: dB, source: LIT, note: "Report AS-10: active trim panels. Misol (2019) measured a mean of 6.3-7.7 dB in a full-scale fuselage"}
+    band: {value: [50.0, 250.0], unit: Hz, source: LIT, note: "Report AS-10. Misol (2019) found no reduction above about 390 Hz"}

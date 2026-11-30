@@ -99,36 +99,72 @@ def skin_tl(setup: Setup, surface_mass_kg_m2: float) -> np.ndarray:
 
 
 # ------------------------------------------------------------------ variants
-def leaf_masses(setup: Setup, solution: dict) -> dict:
-    """Surface masses of the two leaves and the added mass of a variant [kg/m^2]."""
+# Layer types and the properties of each that the model uses (materials.yaml -> treatments).
+LAYER_FIELDS = {
+    "skin_layer": ("surface_mass",),                    # bonded to the skin: outer leaf m1
+    "absorber": ("density", "thickness", "flow_resistivity"),   # blanket in the cavity
+    "trim": ("surface_mass",),                          # inner leaf m2
+    "metamaterial": ("surface_mass", "resonating_share", "tuning_frequency", "loss_factor"),
+    "active": ("surface_mass", "reduction", "band"),
+}
+
+
+def layer_mass(item: dict) -> float:
+    """Surface mass of a layer [kg/m^2]; an absorber's is its density times its thickness."""
+    if item["type"] == "absorber":
+        return float(item["density"]) * float(item["thickness"])
+    return float(item["surface_mass"])
+
+
+def build_up(setup: Setup, solution: dict) -> dict:
+    """The layers of a variant sorted by type: leaf masses, the blanket, metamaterial cells, active control."""
     skin = setup.params.materials["skin"]
     treatments = setup.params.materials["treatments"]
-    by_leaf = {"skin": 0.0, "inner": 0.0, "cavity": 0.0, "device": 0.0, "resonator": 0.0}
+    skin_layers = trim = added = 0.0
+    absorbers, cells, actives = [], [], []
     for key in solution["treatments"]:
         item = treatments[key]
-        if item["leaf"] not in by_leaf:
-            raise ValueError(f"treatment {key}: leaf must be one of {tuple(by_leaf)}, got {item['leaf']!r}")
-        by_leaf[item["leaf"]] += item["surface_mass"]
+        kind = item.get("type")
+        if kind not in LAYER_FIELDS:
+            raise ValueError(f"treatment {key}: type must be one of {tuple(LAYER_FIELDS)}, got {kind!r}")
+        missing = [f for f in LAYER_FIELDS[kind] if item.get(f) is None]
+        if missing:
+            raise ValueError(f"treatment {key} ({kind}): missing {', '.join(missing)}")
+        mass = layer_mass(item)
+        added += mass
+        if kind == "skin_layer":
+            skin_layers += mass
+        elif kind == "trim":
+            trim += mass
+        elif kind == "absorber":
+            absorbers.append((float(item["thickness"]), float(item["flow_resistivity"])))
+        elif kind == "metamaterial":
+            cells.append(dict(mass=mass, share=float(item["resonating_share"]), tuning=item["tuning_frequency"],
+                              loss_factor=float(item["loss_factor"])))
+        else:
+            actives.append((float(item["reduction"]), tuple(float(f) for f in item["band"])))
+    thickness = sum(t for t, _ in absorbers)
+    flow = sum(t * r for t, r in absorbers) / thickness if thickness > 0 else None   # thickness-weighted
     m_skin = skin["density"] * skin["thickness"]
-    m1 = m_skin + (by_leaf["skin"] if setup.corrections["skin_damping_mass"] else 0.0)
-    return dict(skin_kg_m2=m_skin, m1_kg_m2=m1, m2_kg_m2=by_leaf["inner"], resonator_kg_m2=by_leaf["resonator"],
-                cavity_kg_m2=by_leaf["cavity"], added_kg_m2=sum(by_leaf.values()))
+    m1 = m_skin + (skin_layers if setup.corrections["skin_damping_mass"] else 0.0)
+    return dict(skin_kg_m2=m_skin, m1_kg_m2=m1, m2_kg_m2=trim, added_kg_m2=added, blanket_m=thickness,
+                flow_resistivity=flow, cells=cells, actives=actives)
 
 
 def wall_tl(setup: Setup, solution: dict) -> dict:
     """Transmission loss of one variant   [report 3.4, 6.1, AS-8, AS-10]
 
     No inner leaf (V0): the skin alone.
-    Double wall: Sharp (1978) with m1 (skin side) and m2 (trim side); + metamaterial gain in its band (AS-10);
-    capped at the flanking limit (AS-8), but never below the skin alone (the flanking path still crosses the
-    skin, as in report Figure 3 above 4 kHz).
+    Double wall: Sharp (1978) with m1 (skin side) and m2 (trim side); + metamaterial gain (C4: computed,
+    amm.py; off: the report's flat AS-10 gain); capped at the flanking limit (AS-8), but never below the skin
+    alone (the flanking path still crosses the skin, as in report Figure 3 above 4 kHz).
     """
     model = setup.params.model
     cabin = setup.flight.cabin
-    masses = leaf_masses(setup, solution)
-    m1, m2 = masses["m1_kg_m2"], masses["m2_kg_m2"]
+    layers = build_up(setup, solution)
+    m1, m2 = layers["m1_kg_m2"], layers["m2_kg_m2"]
     tl_skin = skin_tl(setup, m1)
-    result = dict(masses, mass_air_mass_hz=None, limit_frequency_hz=None, amm_gain_db=None, amm_tuning_hz=None)
+    result = dict(layers, mass_air_mass_hz=None, limit_frequency_hz=None, amm_gain_db=None, amm_tuning_hz=None)
     if m2 <= 0:
         return dict(result, tl_db=tl_skin)
     depth = setup.params.materials["cavity_depth"]
@@ -138,34 +174,30 @@ def wall_tl(setup: Setup, solution: dict) -> dict:
                 - model["field_incidence_correction"])
     tl = wall.sharp_double_wall_db(setup.frequencies_hz, tl_skin, tl_inner, skin_tl(setup, m1 + m2), f0, fl,
                                    depth, cabin.sound_speed_m_s)
-    gain, tuning = amm_gain(setup, solution, masses, depth, fl)
+    gain, tuning = amm_gain(setup, layers, depth, fl)
     tl = tl + gain
     tl = np.maximum(np.minimum(tl, model["flanking_cap"]), tl_skin)
     return dict(result, tl_db=tl, mass_air_mass_hz=f0, limit_frequency_hz=fl,
                 amm_gain_db=gain.tolist() if np.any(gain) else None, amm_tuning_hz=tuning)
 
 
-def amm_gain(setup: Setup, solution: dict, masses: dict, depth: float, limit_hz: float) -> tuple[np.ndarray, float | None]:
-    """TL gain of the metamaterial   [correction amm_resonator: amm.py; off: report AS-10, flat]"""
+def amm_gain(setup: Setup, layers: dict, depth: float, limit_hz: float) -> tuple[np.ndarray, list | None]:
+    """TL gain of the metamaterial layers   [correction amm_resonator: amm.py; off: report AS-10, flat]"""
     model = setup.params.model
     zero = np.zeros(len(setup.bands_hz))
-    if not setup.corrections["amm_resonator"]:
-        gain = wall.band_gain_db(setup.bands_hz, model["amm_gain"], model["amm_band"])
-        return (gain, None) if solution.get("amm", False) else (zero, None)
-    m1, m2, mass = masses["m1_kg_m2"], masses["m2_kg_m2"], masses["resonator_kg_m2"]
-    if mass <= 0:
+    if not layers["cells"]:
         return zero, None
-    settings, cabin = model["amm_model"], setup.flight.cabin
-    tuning = settings["tuning_frequency"]
-    tuning = ([wall.mass_air_mass_frequency(m1, m2 + mass, depth, cabin.pressure_pa)] if tuning in (None, "auto")
-              else [float(t) for t in np.atleast_1d(tuning)])
-    absorber = setup.params.materials["cavity_absorber"]
-    gain = amm.amm_gain_db(setup.frequencies_hz, m1, m2, mass, float(settings["resonant_fraction"]), tuning,
-                           float(settings["loss_factor"]), depth, cabin.density_kg_m3, cabin.sound_speed_m_s,
-                           float(model["field_incidence_limit"]), limit_hz,
-                           blanket_m=masses["cavity_kg_m2"] / float(absorber["density"]),
-                           flow_resistivity=float(absorber["flow_resistivity"]))
-    return gain, tuning
+    if not setup.corrections["amm_resonator"]:
+        return wall.band_gain_db(setup.bands_hz, model["amm_gain"], model["amm_band"]), None
+    m1, m2, cabin = layers["m1_kg_m2"], layers["m2_kg_m2"], setup.flight.cabin
+    total = sum(c["mass"] for c in layers["cells"])
+    auto = wall.mass_air_mass_frequency(m1, m2 + total, depth, cabin.pressure_pa)
+    families = [(c["mass"], c["share"], auto if c["tuning"] in (None, "auto") else float(c["tuning"]), c["loss_factor"])
+                for c in layers["cells"]]
+    gain = amm.amm_gain_db(setup.frequencies_hz, m1, m2, families, depth, cabin.density_kg_m3,
+                           cabin.sound_speed_m_s, float(model["field_incidence_limit"]), limit_hz,
+                           blanket_m=layers["blanket_m"], flow_resistivity=layers["flow_resistivity"])
+    return gain, [f[2] for f in families]
 
 
 def receiver_offset_db(setup: Setup) -> float:
@@ -183,14 +215,15 @@ def receiver_offset_db(setup: Setup) -> float:
     return float(offset)
 
 
-def ear_levels(setup: Setup, tl_db: np.ndarray, active_control: bool) -> dict:
+def ear_levels(setup: Setup, tl_db: np.ndarray, actives: list) -> dict:
     """Band levels per path at the seated passenger's ear   [report 3.5, AS-9, AS-10]
 
+    `actives` = (reduction dB, band Hz) of each active layer, taken off the level at the ear in its band.
     The reclined (lying) passenger is computed separately in reclined_case().
     """
-    model = setup.params.model
-    reduction = (wall.band_gain_db(setup.bands_hz, model["anc_gain"], model["anc_band"]) if active_control
-                 else np.zeros(len(setup.bands_hz)))
+    reduction = np.zeros(len(setup.bands_hz))
+    for gain, band in actives:
+        reduction = reduction + wall.band_gain_db(setup.bands_hz, gain, band)
     return {path: setup.incident_db[path] + receiver_offset_db(setup) - tl_db - reduction for path in PATHS}
 
 
@@ -218,11 +251,11 @@ def evaluate(setup: Setup) -> dict:
     solutions = {}
     for name, solution in setup.params.solutions.items():
         wall_result = wall_tl(setup, solution)
-        ears = ear_levels(setup, wall_result["tl_db"], solution.get("active_control", False))
+        ears = ear_levels(setup, wall_result["tl_db"], wall_result["actives"])
         masses = mass_budget(setup, wall_result["added_kg_m2"])
         solutions[name] = dict(
             label=solution["label"], description=solution["description"], treatments=list(solution["treatments"]),
-            amm=bool(solution.get("amm", False)), active_control=bool(solution.get("active_control", False)),
+            amm=bool(wall_result["cells"]), active_control=bool(wall_result["actives"]),
             tl_db=np.asarray(wall_result["tl_db"]).tolist(),
             m1_kg_m2=wall_result["m1_kg_m2"], m2_kg_m2=wall_result["m2_kg_m2"],
             mass_air_mass_hz=wall_result["mass_air_mass_hz"], limit_frequency_hz=wall_result["limit_frequency_hz"],

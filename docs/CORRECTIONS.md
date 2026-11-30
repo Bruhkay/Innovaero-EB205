@@ -66,7 +66,7 @@ the reference. Checks (`tests/test_amm.py`): the transfer matrix agrees with the
 within 0.1 dB, no AMM mass gives no gain, the peak sits at the tuning frequency, the blanket damps the
 oblique cavity resonances (without it the model would show them and underrate any change to the trim).
 
-Inputs (`model.yaml` `amm_model`, `materials.yaml` `cavity_absorber`): 60 % of the 1.0 kg/m^2 resonates
+Inputs (`materials.yaml`, layers `amm_mpp` and `blanket`): 60 % of the 1.0 kg/m^2 resonates
 (ASM), loss factor 0.15 (ASM, typical 0.05-0.3), blanket flow resistivity 12 kPa s/m^2 (ASM; 26 kPa s/m^2
 gives the same result). The cells are tuned to 125 Hz: a design choice, the band that sets V1's NC. A scan
 over tunings of 80-250 Hz, one to three cell families and loss factors of 0.1-0.3 gives at most 0.3 dB(A)
@@ -218,8 +218,11 @@ together with C1, made up the rest.
 Added:
 
 - `receiver.py`: the reclined passenger (task A5) from the finite window wall (section 2);
-- `amm.py`: the metamaterial gain computed from the layer (C4). The treatment leaf `resonator` marks the
-  layer; with C4 off the report's flat gain is used again.
+- `amm.py`: the metamaterial gain computed from the layer (C4); with C4 off the report's flat gain is used again;
+- layer types in `materials.yaml` (`skin_layer`, `absorber`, `trim`, `metamaterial`, `active`), each with only
+  the properties the model uses: the blanket, the metamaterial and the active trim now carry their own data
+  (they were global settings), and a layer acts because it is in the variant (the `amm` and `active_control`
+  flags of the variants are gone). The app has one table per type and the skin's properties.
 
 Fixed:
 

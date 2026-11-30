@@ -25,8 +25,15 @@ def test_variants_and_treatments(params):
     assert list(params.solutions) == ["V0_bare", "V1_passive", "V2_amm_mpp", "V3_active_trim"]
     for solution in params.solutions.values():
         assert all(key in params.materials["treatments"] for key in solution["treatments"])
-    assert params.solutions["V3_active_trim"]["amm"] and params.solutions["V3_active_trim"]["active_control"]
-    assert not params.solutions["V2_amm_mpp"]["active_control"]
+    kinds = {name: {params.materials["treatments"][k]["type"] for k in s["treatments"]} for name, s in params.solutions.items()}
+    assert {"metamaterial", "active"} <= kinds["V3_active_trim"] and "active" not in kinds["V2_amm_mpp"]
+
+
+def test_layer_flags_follow_the_layers(results):
+    """The metamaterial and active control act because their layers are in the variant, not by a flag."""
+    flags = {name: (s["amm"], s["active_control"]) for name, s in results["solutions"].items()}
+    assert flags == {"V0_bare": (False, False), "V1_passive": (False, False), "V2_amm_mpp": (True, False),
+                     "V3_active_trim": (True, True)}
 
 
 def test_exports(results):
@@ -64,3 +71,30 @@ def test_config_writer_round_trip(params, results, tmp_path):
     write_config(edited, tmp_path / "changed")
     text = (tmp_path / "changed" / "materials.yaml").read_text()
     assert "[changed in app]" in text
+
+
+def test_new_materials_are_used_and_written_back(params, tmp_path):
+    """Materials added in the app: every property of their type enters the result, and the config round-trips."""
+    edited = params.copy()
+    treatments = edited.materials["treatments"]
+    treatments["foam"] = dict(label="Melamine foam", type="absorber", density=9.0, thickness=0.06, flow_resistivity=10000.0)
+    treatments["amm_low"] = dict(label="AMM tuned low", type="metamaterial", surface_mass=0.5, resonating_share=0.6,
+                                 tuning_frequency=90.0, loss_factor=0.15)
+    edited.solutions["V2_amm_mpp"]["treatments"] = ["cld", "foam", "trim_with_septum", "amm_mpp", "amm_low"]
+    first = run(edited)["solutions"]["V2_amm_mpp"]
+    assert first["added_kg_m2"] == pytest.approx(0.40 + 9.0 * 0.06 + 2.0 + 1.0 + 0.5)
+    assert first["amm_tuning_hz"] == pytest.approx([125.0, 90.0])
+    treatments["amm_low"]["loss_factor"] = 0.3                     # every listed property changes the result
+    assert run(edited)["solutions"]["V2_amm_mpp"]["seated"]["dba"] != pytest.approx(first["seated"]["dba"], abs=1e-4)
+    treatments["amm_low"]["loss_factor"] = 0.15
+    write_config(edited, tmp_path)
+    again = run(load_params(tmp_path))["solutions"]["V2_amm_mpp"]
+    assert again["seated"]["dba"] == pytest.approx(first["seated"]["dba"])
+
+
+def test_a_layer_without_its_properties_is_rejected(params):
+    edited = params.copy()
+    edited.materials["treatments"]["half"] = dict(label="incomplete", type="metamaterial", surface_mass=0.5)
+    edited.solutions["V2_amm_mpp"]["treatments"] = ["cld", "blanket", "trim_with_septum", "half"]
+    with pytest.raises(ValueError, match="missing"):
+        run(edited)

@@ -50,35 +50,6 @@ amm_band:
   source: ASM
   note: "Report AS-10: band of the metamaterial gain, around the mass-air-mass resonance"
 
-amm_model:
-  resonant_fraction:
-    value: 0.6
-    unit: "-"
-    source: ASM
-    note: "Share of the AMM mass that moves on the membranes (the rest is frame and membrane, moving with the trim). Membrane AMM cells carry a central mass on a light membrane"
-  tuning_frequency:
-    value: 125.0
-    unit: Hz
-    source: ASM
-    note: "Design choice: the cells are tuned to the 125 Hz band, which sets V1's NC. A scan over 80-250 Hz with 1-3 cell families and loss factors 0.1-0.3 gives at most 0.3 dB(A) more. 'auto' = the mass-air-mass frequency with the AMM mass on the trim (105.5 Hz; report 6.1: tuned to f0); a list = several cell families"
-  loss_factor:
-    value: 0.15
-    unit: "-"
-    source: ASM
-    note: "Damping of the membrane resonators; typical 0.05-0.3 for AMM cells. V2 changes by 0.3 dB(A) over that range"
-
-anc_gain:
-  value: 7.0
-  unit: dB
-  source: LIT
-  note: "Report AS-10: active trim panels. Misol (2019) measured a mean of 6.3-7.7 dB in a full-scale fuselage"
-
-anc_band:
-  value: [50.0, 250.0]
-  unit: Hz
-  source: LIT
-  note: "Report AS-10. Misol (2019) found no reduction above about 390 Hz"
-
 field_incidence_limit:
   value: 78.0
   unit: deg

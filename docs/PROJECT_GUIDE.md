@@ -104,14 +104,30 @@ follow from its own method (for example V0 is RC 59(R), not 59(N)) and the open 
 
 - **YAML:** every number is in `src/cabinsim/config/*.yaml` with a tag (TASK, LIT, ASM, FIT) and a note.
   Copy the folder, edit, run with `--config-dir`.
-- **App:** `python -m streamlit run app/app.py`. Edit the source, the method constants and the treatment
-  table; results and figures update at once; download the results and the edited config (changed values
-  come back tagged `ASM [changed in app]`).
-- **New material data on site:** add a row in the treatment table (key, label, surface mass, leaf) and pick
-  it in a variant. The leaf says where the mass goes: `skin` (bonded to the skin), `inner` (the trim leaf),
-  `cavity` (absorbent in the cavity) or `device` (a resonant device whose effect is a gain in `model.yaml`).
-  If the supplier gives a TL curve instead of a mass, the closest knob is the gain of a device; say so
-  when presenting.
+- **App:** `python -m streamlit run app/app.py`. The sidebar has three steps: **1** add a material: it makes a
+  new variant (V4, V5, ...) as a copy of the variant you start from, with the new material added or in place of
+  the layer of the same type; V0-V3 never change; **2** your variants: tick their layers, edit the materials
+  you added, delete a variant; **3** expert settings (corrections, engine, wall, skin, ear positions; closed
+  by default; they change every variant). The page shows each variant's dB(A) (a new variant against the
+  one it started from), a list of what you changed, the full table and the figures. "Reset everything" goes
+  back to the defaults. Edits live in the browser session: download the config (Files tab) to keep them;
+  changed values come back tagged `ASM [changed in app]`.
+- **New material data on site:** in the app, step 1 "Add a material": choose its type, give it a name, enter
+  its data and the variant to start from; it becomes a new variant. Each type asks only for the properties
+  the model uses, and each of them changes the result:
+
+  | Type | Where it sits | Properties |
+  |---|---|---|
+  | `skin_layer` | bonded to the skin (damping layer) | surface mass (adds to the outer leaf) |
+  | `absorber` | blanket in the cavity | density, thickness (its mass), flow resistivity (damps the cavity in the metamaterial calculation) |
+  | `trim` | trim panel, septum | surface mass (the inner leaf) |
+  | `metamaterial` | resonator cells on the trim | surface mass, resonating share, tuning frequency (empty = auto), loss factor |
+  | `active` | active control | surface mass, reduction at the ear (dB), band (Hz) |
+
+  The skin itself (thickness, density, moduli, Poisson ratio) is editable too. In the report's double-wall
+  formula the blanket's acoustic effect is fixed (+6 dB above f_l), so a new absorber changes V1 through its
+  mass only, and V2/V3 also through the metamaterial calculation. If the supplier gives a TL curve instead of
+  material data, it has no direct input; say so when presenting.
 - **The report as submitted:** `python -m cabinsim.run --as-submitted`, or untick the corrections in the app.
 
 ## 8. What the model leaves out

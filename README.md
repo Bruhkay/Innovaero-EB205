@@ -46,7 +46,7 @@ python -m pip install -e ".[dev,app]"
 | `python -m cabinsim.run --plots` | also saves the figures as PNG in `out/figures/` |
 | `python -m cabinsim.run --config-dir my_config` | runs with your own copy of the YAML files |
 | `python -m cabinsim.assumptions` | lists every ASM (assumption) and FIT (fitted) value with its note; `--all` lists every value |
-| `python -m streamlit run app/app.py` | team tool: edit inputs and materials, see the results and figures, listen, download results and config |
+| `python -m streamlit run app/app.py` | team tool: add a material as a new variant (V4, V5, ...; V0-V3 stay fixed), compare, listen, download results and config |
 | `python -m cabinsim.demo_export` | refreshes the offline demo (`demo/data/demo_data.js`, `demo/audio/*.wav`) |
 | `python -m pytest` | runs the tests (about 5 s) |
 
@@ -64,13 +64,14 @@ Every number lives in `src/cabinsim/config/*.yaml` with its unit, a source tag a
 | `flight.yaml` | altitude, Mach number, cabin altitude and temperature (air from the ISA) |
 | `compartment.yaml` | size, outer-shell face, bands, SIL target, loudness field, seated and lying ear positions |
 | `engine.yaml` | source position, thrust, acoustic efficiency, fan, spectrum shape |
-| `materials.yaml` | CFRP skin, fuselage, cavity, treatment layers (surface mass and leaf) |
+| `materials.yaml` | CFRP skin, fuselage, cavity, treatment layers (type and the properties the model uses) |
 | `solutions.yaml` | the variants and their treatment layers (`extends` copies another variant) |
 | `model.yaml` | the report's method constants, the corrections switches and the receiver (lying passenger) settings |
 | `audio.yaml` | sound-file settings |
 
-**New material data on site:** add or edit a block under `treatments` in `materials.yaml` (or in the app's
-treatment table), list it in a variant, and run again.
+**New material data on site:** add a block under `treatments` in `materials.yaml` (or a row in the app's
+table for that layer type: `skin_layer`, `absorber`, `trim`, `metamaterial`, `active`), list it in a
+variant, and run again. Each type has only the properties the model uses (see the comment in `materials.yaml`).
 
 ## Package layout
 

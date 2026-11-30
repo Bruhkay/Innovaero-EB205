@@ -35,7 +35,7 @@ def test_mass_budget_matches_report_table_8(results):
                 "V3_active_trim": (4.04, 141.4, 69)}
     for name, (per_m2, kg, fuel) in expected.items():
         s = results["solutions"][name]
-        assert s["added_kg_m2"] == pytest.approx(per_m2)
+        assert s["added_kg_m2"] == pytest.approx(per_m2, abs=0.005)       # Table 8 rounds to 0.01
         assert s["added_kg"] == pytest.approx(kg, abs=0.05)
         assert s["fuel_kg"] == pytest.approx(fuel, abs=0.6)
 
@@ -75,9 +75,10 @@ def test_active_control_acts_only_in_its_band(params, results):
     bands = np.asarray(results["bands_hz"])
     v2 = np.asarray(results["solutions"]["V2_amm_mpp"]["seated"]["total_db"])
     v3 = np.asarray(results["solutions"]["V3_active_trim"]["seated"]["total_db"])
-    low, high = params.model["anc_band"]
+    active = params.materials["treatments"]["active_trim"]
+    low, high = active["band"]
     inside = (bands >= low) & (bands <= high)
-    assert v2[inside] - v3[inside] == pytest.approx(params.model["anc_gain"])
+    assert v2[inside] - v3[inside] == pytest.approx(active["reduction"])
     assert v2[~inside] == pytest.approx(v3[~inside])
     assert results["solutions"]["V3_active_trim"]["seated"]["sil_db"] == pytest.approx(
         results["solutions"]["V2_amm_mpp"]["seated"]["sil_db"])            # SIL starts at 500 Hz

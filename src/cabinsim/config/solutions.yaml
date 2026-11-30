@@ -1,8 +1,8 @@
 # Noise-control variants (report sections 5.3 and 6, Table 8):
 #   V0 = bare CFRP shell (reference, task A3)
 #   V1 = V0 + constrained-layer damping + blanket + trim panel with septum (conventional double wall)
-#   V2 = V1 + membrane acoustic metamaterial and micro-perforated layer (AMM gain, report AS-10)
-#   V3 = V2 + active trim panels (active control gain, report AS-10)
+#   V2 = V1 + membrane acoustic metamaterial and micro-perforated layer (TL gain computed, amm.py)
+#   V3 = V2 + active trim panels (reduction at the ear, report AS-10)
 # `treatments` lists keys of materials.yaml -> treatments. `extends` copies another variant first
 # (lists are replaced, not merged). Add a V4 by copying a block.
 
@@ -10,26 +10,20 @@ V0_bare:
   label: "V0 bare shell"
   description: "4 mm CFRP shell only, no blanket, trim or absorption (task A3)"
   treatments: []
-  amm: false
-  active_control: false
 
 V1_passive:
   label: "V1 conventional"
   description: "V0 + constrained-layer damping + fibreglass blanket + trim panel with bonded septum (double wall)"
   treatments: [cld, blanket, trim_with_septum]
-  amm: false
-  active_control: false
 
 V2_amm_mpp:
   extends: V1_passive
   label: "V2 + AMM"
-  description: "V1 + membrane acoustic metamaterial and micro-perforated resonators tuned to 80-200 Hz"
+  description: "V1 + membrane acoustic metamaterial on the trim (resonators tuned to 125 Hz) and micro-perforated layer"
   treatments: [cld, blanket, trim_with_septum, amm_mpp]
-  amm: true
 
 V3_active_trim:
   extends: V2_amm_mpp
   label: "V3 + active trim"
   description: "V2 + active trim panels (inertial actuators, error microphones), 50-250 Hz"
   treatments: [cld, blanket, trim_with_septum, amm_mpp, active_trim]
-  active_control: true

@@ -7,7 +7,7 @@ Mechanical Vibrations; tuned resonators on panels: Claeys et al. (2013), J. Soun
 AMM as a dynamic mass: Yang et al. (2008), Phys. Rev. Lett. 101, 204301:
 
     M_res(w) = m_r w_r^2 (1 + j eta) / (w_r^2 (1 + j eta) - w^2)
-    trim leaf:  m2_eff(w) = m2 + m_static + M_res(w),   m_static = (1 - resonant_fraction) m_AMM
+    trim leaf:  m2_eff(w) = m2 + m_static + M_res(w),   m_static = (1 - resonating share) m_AMM
 
 Well below w_r the whole AMM mass moves with the trim, at w_r the trim is held back strongly, well above it
 the resonating part decouples (and just above w_r it even pushes the trim: the dip of every resonator).
@@ -85,23 +85,20 @@ def double_wall_transmission(frequency_hz, mass_1, mass_2, gap_m: float, density
     return np.sum(tau * weight, axis=1) / np.sum(weight)
 
 
-def amm_gain_db(frequencies_hz, mass_1: float, mass_2: float, amm_mass: float, resonant_fraction: float,
-                tuning_hz, loss_factor: float, gap_m: float, density: float, sound_speed: float,
-                max_incidence_deg: float, limit_hz: float, blanket_m: float = 0.0,
+def amm_gain_db(frequencies_hz, mass_1: float, mass_2: float, families, gap_m: float, density: float,
+                sound_speed: float, max_incidence_deg: float, limit_hz: float, blanket_m: float = 0.0,
                 flow_resistivity: float | None = None) -> np.ndarray:
-    """TL gain [dB] per band from adding the AMM (mass `amm_mass`, a share of it resonating) to the trim leaf.
+    """TL gain [dB] per band from adding metamaterial cells to the trim leaf.
 
-    `tuning_hz` is one frequency or several (cell families with equal shares of the resonating mass).
+    `families` = [(mass kg/m^2, resonating share, tuning Hz, loss factor), ...], one per metamaterial layer.
     Below the cavity limit f_l (Sharp 1978: the cavity acts as a spring) the transfer-matrix double wall,
     with the blanket in the cavity, is used. Above it the report's Sharp model treats the absorbent cavity as
     decoupling the leaves (TL1 + TL2 + 6), so the gain is the change of the trim leaf's own mass law, with |m2_eff|.
     """
     centres = np.asarray(frequencies_hz, float)
     points = (centres[:, None] * BAND_POINTS[None, :]).ravel()
-    tunings = np.atleast_1d(np.asarray(tuning_hz, float))
-    resonant = resonant_fraction * amm_mass
-    dynamic = sum(resonator_dynamic_mass(points, resonant / len(tunings), t, loss_factor) for t in tunings)
-    with_amm = mass_2 + (amm_mass - resonant) + dynamic
+    with_amm = mass_2 + sum((mass * (1 - share)) + resonator_dynamic_mass(points, mass * share, tuning, eta)
+                            for mass, share, tuning, eta in families)
     args = (gap_m, density, sound_speed, max_incidence_deg, blanket_m, flow_resistivity)
     tau_with = double_wall_transmission(points, mass_1, with_amm, *args).reshape(len(centres), -1).mean(axis=1)
     tau_without = double_wall_transmission(points, mass_1, mass_2, *args).reshape(len(centres), -1).mean(axis=1)
