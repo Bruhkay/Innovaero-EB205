@@ -25,7 +25,7 @@ from cabinsim.export import json_text, spectra_csv_text, summary_csv_text, summa
 from cabinsim.model import CORRECTIONS, LAYER_FIELDS, layer_mass, run
 from cabinsim.params import Params, load_params
 
-st.set_page_config(page_title="EB205 VIP compartment noise", layout="wide")
+st.set_page_config(page_title="EB205 VIP compartment noise", layout="wide", initial_sidebar_state="collapsed")
 st.markdown("<style>.block-container {max-width: 1280px; padding-top: 2rem;}</style>", unsafe_allow_html=True)
 
 TYPE_NAMES = {"skin_layer": "Layer bonded to the skin", "absorber": "Absorber (blanket) in the cavity",
